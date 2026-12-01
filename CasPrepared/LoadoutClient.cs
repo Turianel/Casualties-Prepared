@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CUCoreLib.Networking;
 using Newtonsoft.Json.Linq;
 using Together;
@@ -51,7 +52,25 @@ namespace CasPrepared
         public static bool HasStatus => Status != null;
         /// <summary>Known to be off on the host (null status = unknown yet).</summary>
         public static bool IsDisabled => State == P.StateDisabled;
+
+        /// <summary>Host's item provider for Interop.LoadoutInterop (clients only).</summary>
+        public static string HostItemProvider =>
+            HasStatus ? (Status.Value<string>(P.KeyProvider) ?? (IsDisabled ? Interop.LoadoutInterop.ProviderNone : Interop.LoadoutInterop.ProviderCasPrepared))
+            : HostLacksMod ? Interop.LoadoutInterop.ProviderNone : Interop.LoadoutInterop.ProviderPending;
+
+        public static bool HostAllowsStarterKitsPhysical =>
+            HasStatus ? Status.Value<bool?>(P.KeySkPhysical) ?? true : !HostLacksMod ? false : true;
+
+        private static string DisabledMessage =>
+            HostItemProvider == Interop.LoadoutInterop.ProviderStarterKits
+                ? Text.HostStarterKits
+                : Text.HostTurnedOff;
         public static int Budget => Status?.Value<int?>(P.KeyBudget) ?? 0;
+        /// <summary>The open window is a repeat purchase (every N layers).</summary>
+        public static bool IsRepeat => Status?.Value<bool?>(P.KeyRepeat) ?? false;
+        /// <summary>1-based layer of the next repeat purchase, 0 when there is none.</summary>
+        public static int NextLayer => Status?.Value<int?>(P.KeyNextLayer) ?? 0;
+        private static bool _quickstartAlerted;
         public static float Multiplier => Status?.Value<float?>(P.KeyMultiplier) ?? 1f;
         public static float MaxDistance => Status?.Value<float?>(P.KeyMaxDistance) ?? 0f;
         public static float Distance => Status?.Value<float?>(P.KeyDistance) ?? 0f;
@@ -93,7 +112,7 @@ namespace CasPrepared
             if (BuyInFlight && now - _buySentAt > RequestTimeout)
             {
                 BuyInFlight = false;
-                LoadoutUI.SetMessage("Host did not answer. Try again.");
+                LoadoutUI.SetMessage(Text.HostNoAnswer);
             }
 
             // Don't talk to the host until the loading screen is gone and the body stopped teleporting:
@@ -119,11 +138,17 @@ namespace CasPrepared
                 LoadoutUI.Open();
                 return;
             }
-            Alert(HostLacksMod && !HasStatus ? "The host does not have CasPrepared " + Plugin.ModVersion + " installed."
-                : IsDisabled ? "The host has turned the loadout menu off."
-                : State == P.StateUsed ? "Loadout already taken this campaign."
-                : State == P.StateExpired ? "Loadout window has closed."
-                : "Loadout is not available yet.");
+            if (RuleEditor.CanEdit)
+            {
+                LoadoutUI.OpenEditor();
+                return;
+            }
+            var next = NextLayer > 0 ? " " + Text.F(Text.NextPurchase, NextLayer) : string.Empty;
+            Alert(HostLacksMod && !HasStatus ? Text.F(Text.HostNoMod, Plugin.ModVersion)
+                : IsDisabled ? DisabledMessage
+                : State == P.StateUsed ? (NextLayer > 0 ? Text.AlreadyTaken : Text.AlreadyTakenCampaign) + next
+                : State == P.StateExpired ? Text.WindowHasClosed + next
+                : Text.NotAvailableYet);
         }
 
         public static void RequestStatus()
@@ -150,7 +175,12 @@ namespace CasPrepared
             _lastBodyPos = pos;
 
             if (!LocalLoadingDone() || !body.alive || jumped) _settledSince = -1f;
-            else if (_settledSince < 0f) _settledSince = now;
+            else if (_settledSince < 0f)
+            {
+                _settledSince = now;
+                // new spawn (first one or a new layer): ask right after settling, not on the idle timer
+                _nextPoll = 0f;
+            }
         }
 
         private static bool IsSettled(float now) => _settledSince >= 0f && now - _settledSince >= SettleSeconds;
@@ -167,7 +197,7 @@ namespace CasPrepared
             if (!Send(P.BuyChannel, new JObject { [P.KeyItems] = items }, OnBuy))
             {
                 BuyInFlight = false;
-                LoadoutUI.SetMessage("Could not reach the host.");
+                LoadoutUI.SetMessage(Text.HostUnreachable);
             }
         }
 
@@ -192,7 +222,7 @@ namespace CasPrepared
             if (_missedReplies >= MissedRepliesForNoMod && !HostLacksMod)
             {
                 HostLacksMod = true;
-                Alert("The host does not have CasPrepared " + Plugin.ModVersion + " (missing or another version). Loadout menu is unavailable.");
+                Alert(Text.F(Text.HostNoModLong, Plugin.ModVersion));
             }
             if (HostLacksMod) _nextPoll = now + NoModPollInterval;
         }
@@ -215,11 +245,11 @@ namespace CasPrepared
             {
                 LoadoutUI.Close();
                 LoadoutUI.ClearSelection();
-                Alert("Supply crate delivered at your feet.");
+                Alert(Text.Delivered);
             }
             else
             {
-                LoadoutUI.SetMessage(result.Value<string>(P.KeyError) ?? "Purchase failed.");
+                LoadoutUI.SetMessage(result.Value<string>(P.KeyError) ?? Text.PurchaseFailed);
             }
         }
 
@@ -230,7 +260,7 @@ namespace CasPrepared
                 var hash = status.Value<string>(P.KeyRulesHash) ?? string.Empty;
                 RemoteRules.ReplaceWith(rules, hash);
                 _remoteRulesHash = hash;
-                Plugin.Logger.LogInfo($"Item rules from the host: {RemoteRules.Prices.Count} custom prices, {RemoteRules.BannedCount} hidden, {RemoteRules.AddedCount} added.");
+                Plugin.Logger.LogInfo($"Item rules from the host: {RemoteRules.Prices.Count} custom prices, {(RemoteRules.HideAll ? "everything hidden except " + RemoteRules.Shown.Count() : RemoteRules.BannedCount.ToString())} hidden, {RemoteRules.AddedCount} added.");
             }
 
             var wasAvailable = IsAvailable;
@@ -239,18 +269,32 @@ namespace CasPrepared
 
             if (IsAvailable && !wasAvailable)
             {
-                // first window after spawn, or a new one granted by GiveLoadout
-                LoadoutUI.Open();
-                Alert($"Loadout menu available ({ModConfig.MenuKey.Value}).");
+                if (IsRepeat)
+                {
+                    // repeat purchase: only a notice, the player opens the menu when they want
+                    var layer = status.Value<int?>(P.KeyLayer) ?? 0;
+                    Alert(Text.F(Text.RepeatAvailable, layer, ModConfig.MenuKey.Value, Budget));
+                }
+                else
+                {
+                    // first window after spawn, or a new one granted by GiveLoadout
+                    LoadoutUI.Open();
+                    Alert(Text.F(Text.MenuAvailable, ModConfig.MenuKey.Value));
+                }
+            }
+            else if (State == P.StateUsed && status.Value<string>(P.KeyReason) == P.ReasonQuickstart && !_quickstartAlerted)
+            {
+                _quickstartAlerted = true;
+                Alert(Text.QuickstartCrate);
             }
             else if (wasAvailable && !IsAvailable && !BuyInFlight)
             {
                 LoadoutUI.Close();
                 var reason = status.Value<string>(P.KeyReason);
                 if (State == P.StateExpired)
-                    Alert("Loadout window closed" + (string.IsNullOrEmpty(reason) ? "." : ": " + reason + "."));
+                    Alert(string.IsNullOrEmpty(reason) ? Text.WindowClosed : Text.F(Text.WindowClosedReason, Text.Reason(reason)));
                 else if (IsDisabled)
-                    Alert("The host has turned the loadout menu off.");
+                    Alert(DisabledMessage);
             }
         }
 
@@ -296,6 +340,7 @@ namespace CasPrepared
             _remoteRulesHash = string.Empty;
             _missedReplies = 0;
             HostLacksMod = false;
+            _quickstartAlerted = false;
             _settledSince = -1f;
             _lastBodyPos = null;
             _statusInFlight = false;

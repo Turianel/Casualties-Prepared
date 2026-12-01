@@ -3,6 +3,20 @@
 Release notes for both builds. `release/release.py <version>` uses the `## <version>` section
 as the GitHub release notes and the Nexus Mods changelog.
 
+## 1.2.0
+
+- Settings tab in the game's settings menu.
+- Item list editor in the loadout window (host with sv_cheats, sandbox, or a single-player run with cheats): hide and show items, change prices, add items traders don't sell. Lists can be exported and imported.
+- Random item condition (optional): durability, wetness, ammo and liquid levels.
+- (Requested Feature) QoL Unknown Quickstart support: a random crate within the budget appears under your feet.
+- (Requested Feature) Resupply every N layers (optional), with its own budget.
+- Updates from inside the game.
+- Slightly larger windows for translations and readability.
+- Russian and Simplified Chinese translations.
+- Starter Kits 1.2.0+ compatibility: choose which mod gives the starting items.
+- Multiplayer: everyone needs 1.2.
+- Fix: the mod no longer depends on BepInEx's HideManagerGameObject setting.
+
 ## 1.1.0
 
 - Presets: save loadouts under your own names and load them in one click. The presets panel opens from the loadout window and shows each preset's cost at the current prices.

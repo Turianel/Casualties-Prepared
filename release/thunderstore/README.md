@@ -8,7 +8,7 @@
 
 Install with a mod manager, or unpack the CasPrepared folder into /bepinex/plugins.
 
-The host and every player need the same CasPrepared version. A player with another version sees the host as having no mod.
+The host and every player need the same CasPrepared version (1.2 does not work with 1.1). A player with another version sees the host as having no mod.
 
 ##### **Main features**
 
@@ -16,6 +16,12 @@ The host and every player need the same CasPrepared version. A player with anoth
 * Presets. Save loadouts under your own names and load them in one click. Each preset shows its cost at the current host's prices.
 * Prices. Each item costs its trader price times a host-adjustable multiplier (default 1.0).
 * Item rules. The host can set custom prices, hide items and add items that traders do not sell. Players get the rules automatically.
+* Item list editor. EDIT in the loadout window (host with sv\_cheats on, or the sandbox): hide and show items, set prices, add items, hide everything to build a list from scratch, import and export lists.
+* Settings menu. Every setting has a row in the game's settings menu (CasPrepared tab).
+* Random item condition (optional). Items arrive worn, sometimes wet, with magazines and bottles partly filled.
+* Quickstart support. A run that starts deeper (QoL Unknown's Quickstart) gives every player a random crate worth the budget.
+* Every N layers (optional). The menu opens again every N layers with its own budget.
+* Updates. A notice in the main menu when a new version is out (mod managers: update there).
 * Host-authoritative. Every purchase is a request to the host over Casualties: Together. The host validates it and spawns the items at the player's position.
 * Supply crate. Items arrive in a temporary crate that cannot be carried or worn. It decays after 5 minutes by default, and its contents drop on the floor.
 * Once per campaign. The host records players by SteamID, and the records are saved with the campaign.
@@ -40,15 +46,22 @@ All commands go through one console command: casprep \[command] \[value]. Tab co
 |casprep reset \[player/all]|Let a player pick a loadout again|
 |casprep cheats|Show whether cheat rules allow casprep giveloadout|
 |casprep giveloadout \[player]|Open the menu again; needs sv\_cheats (and AllowClientCheatCommands for clients)|
+|casprep update \[check/install]|Look for a new release, or download and install it|
 |casprep setprice \[item] \[price]|Custom base price per unit, before the multiplier|
 |casprep resetprice \[item/all]|Back to the trader price|
-|casprep ban \[item]|Hide an item from the list|
-|casprep unban \[item/all]|Show a hidden item again|
+|casprep ban \[item/all]|Hide an item; all hides every trader item|
+|casprep unban \[item/all]|Show a hidden item again; all shows every item|
 |casprep additem \[item] \[price]|Add an item that traders do not sell|
 |casprep removeitem \[item]|Remove an added item|
 |casprep items|List custom prices, hidden and added items|
+|casprep provider \[casprepared/starterkits]|With Starter Kits installed: which mod gives the starting items|
+|casprep skphysical \[on/off]|With Starter Kits installed: let it apply traits and body while CasPrepared gives the items|
 
 Settings are locked during a running campaign unless sv\_cheats is on.
+
+##### **Starter Kits compatibility**
+
+Works together with Starter Kits by McShootUrFace. In multiplayer each mod works only when the host has it. With both on the host, the host decides who gives the items, and whether Starter Kits may still apply traits and body. Needs Starter Kits 1.2.0 or newer.
 
 ##### **Requirements**
 

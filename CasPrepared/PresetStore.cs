@@ -73,14 +73,14 @@ namespace CasPrepared
         {
             EnsureLoaded();
             name = CleanName(name);
-            if (name.Length == 0) return "Type a name for the preset.";
+            if (name.Length == 0) return Text.PresetNeedName;
             var lines = items.Where(p => !string.IsNullOrEmpty(p.Key) && p.Value > 0).ToList();
-            if (lines.Count == 0) return "Nothing selected to save.";
+            if (lines.Count == 0) return Text.PresetNothing;
 
             var preset = Find(name);
             if (preset == null)
             {
-                if (_presets.Count >= MaxPresets) return $"Too many presets (max {MaxPresets}). Delete one first.";
+                if (_presets.Count >= MaxPresets) return Text.F(Text.PresetTooMany, MaxPresets);
                 preset = new LoadoutPreset();
                 _presets.Add(preset);
             }
@@ -145,7 +145,7 @@ namespace CasPrepared
             catch (Exception e)
             {
                 Plugin.Logger.LogError($"Could not write {FilePath}: {e.Message}");
-                return "Could not save presets (see BepInEx log).";
+                return Text.PresetWriteError;
             }
         }
     }

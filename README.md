@@ -20,8 +20,14 @@ Addon for **CU** multiplayer mod (**Casualties: Together**). After spawning, eac
 - **Server settings toggle.** A checkbox in Together's Server settings turns the mod on or off.
 - **Presets.** Save loadouts under your own names (up to 32 characters) and load them in one click. The presets panel opens from the loadout window and shows each preset's cost at the current host's prices.
 - **Item rules.** The host can set custom prices, hide items and add items that traders do not sell. Clients get the rules from the host automatically.
+- **Item list editor.** The EDIT button in the loadout window (host with `sv_cheats` on, or the sandbox): hide and show items with the eye (hidden items stay in the editor, greyed out), set prices, add items traders do not sell, hide everything to build a list from scratch. Import / export saves each list as its own file in `BepInEx/config/CasPrepared/ItemLists`.
+- **Settings menu.** Every setting has a row in the game's settings menu, on the CasPrepared tab. The console and the config file still work and stay in sync with it.
+- **Random item condition** (off by default). Items arrive worn, sometimes wet, with magazines, guns and bottles partly filled. Ranges are set in percent.
+- **Quickstart support.** A run that starts deeper than the first layer (QoL Unknown's Quickstart) skips the menu: every player gets a crate of random items worth the budget at their feet, in random condition by default. QoL's own kit stays.
+- **Every N layers** (off by default). The menu opens again every N layers (default 3) with its own budget. A notice appears right after spawning on such a layer.
+- **Updates from the game.** CasPrepared checks GitHub for a new release and shows a notice in the main menu. UPDATE downloads it, and it is installed on the next start. Installs managed by a mod manager are told to update there.
 
-- **Same version everywhere.** Since 1.1 the host and every player need the same CasPrepared version. A player with another version sees the host as having no mod.
+- **Same version everywhere.** The host and every player need the same CasPrepared version (1.2 does not work with 1.1). A player with another version sees the host as having no mod.
 
 ## Requirements
 
@@ -33,7 +39,7 @@ Addon for **CU** multiplayer mod (**Casualties: Together**). After spawning, eac
 
 All commands go through one console command: `casprep <command> [value]`. The console shows hints for the typed command, and Tab completes command names and item ids. `casprep help` lists everything.
 
-Settings can always be changed in the main menu. During a running campaign they are locked unless `sv_cheats` is on.
+Every setting below also has a row in the game's settings menu (CasPrepared tab). Settings can always be changed in the main menu. During a running campaign they are locked for the host unless `sv_cheats` is on.
 
 | Command | Description |
 |---|---|
@@ -48,6 +54,7 @@ Settings can always be changed in the main menu. During a running campaign they 
 | `casprep reset [player/all]` | Let a player pick a loadout again |
 | `casprep cheats` | Show whether cheat rules allow `casprep giveloadout` |
 | `casprep giveloadout [player]` | Open the menu again; needs `sv_cheats` (and `AllowClientCheatCommands` for clients) |
+| `casprep update [check/install]` | Look for a new release on GitHub, or download and install it (finishes on the next start) |
 
 ### Item rules
 
@@ -55,23 +62,36 @@ Settings can always be changed in the main menu. During a running campaign they 
 |---|---|
 | `casprep setprice [item] [price]` | Custom base price per unit, before the multiplier |
 | `casprep resetprice [item/all]` | Back to the trader price |
-| `casprep ban [item]` | Hide an item from the list |
-| `casprep unban [item/all]` | Show a hidden item again |
+| `casprep ban [item/all]` | Hide an item; `all` hides every trader item to build a list from scratch |
+| `casprep unban [item/all]` | Show a hidden item again; `all` shows every item |
 | `casprep additem [item] [price]` | Add an item that traders do not sell; the price is optional when the item has a trader price |
 | `casprep removeitem [item]` | Remove an added item |
 | `casprep items` | List custom prices, hidden and added items |
+| `casprep provider [casprepared/starterkits]` | With Starter Kits installed: which mod gives the starting items |
+| `casprep skphysical [on/off]` | With Starter Kits installed: let it apply traits and body while CasPrepared gives the items |
 
-The same settings are stored in `BepInEx/config/com.casprepared.loadout.cfg`, item rules in `BepInEx/config/com.casprepared.loadout.items.json`. Presets are stored per player in `BepInEx/config/CasPrepared.presets.json` (shared by both builds).
+Random condition, Quickstart and every-N-layers settings are in the settings menu and the config file only. The same settings are stored in `BepInEx/config/com.casprepared.loadout.cfg`, item rules in `BepInEx/config/com.casprepared.loadout.items.json`, exported item lists in `BepInEx/config/CasPrepared/ItemLists`. Presets are stored per player in `BepInEx/config/CasPrepared.presets.json` (shared by both builds).
+
+## Starter Kits compatibility
+
+[Starter Kits](https://www.nexusmods.com/scavprototype/mods/1081) by McShootUrFace gives a kit on the character select screen, with traits, body and skills. The two mods work together instead of excluding each other:
+
+- **Single player:** the player picks who gives the items (CasPrepared, Starter Kits, or nobody). With CasPrepared items, Starter Kits can still apply traits, ailments, amputations, prostheses, vitals and skills.
+- **Multiplayer:** each mod works only when the host has it. With both on the host, the host's rule decides (rows in Together's Server settings, or `casprep provider` / `casprep skphysical`).
+- Needs Starter Kits 1.2.0 or newer. An older Starter Kits steps aside on its own, and the choice is not offered.
+- Other mods can read the decision from `CasPrepared.Interop.LoadoutInterop` (`ItemProvider`, `AllowStarterKitsPhysical`).
 
 ## Standalone (single-player) version
+
+> The standalone build is frozen: it gets compatibility updates only. For richer single-player starts (traits, body, kit editor), try [Starter Kits](https://www.nexusmods.com/scavprototype/mods/1081).
 
 `CasPreparedStandalone` is a separate build for single-player runs. It needs only BepInEx and CUCoreLib, not Casualties: Together.
 
 - Same menu, catalog, budget, prices and supply crate.
 - One loadout per run, saved with the run.
 - No time limit: the menu closes only when you move too far from the spawn point or die.
-- On/off switch on the character select screen. Achievements stay enabled.
-- Presets and item rules work the same way. Settings and item rules can be changed only outside a run. `casprep window`, `casprep reset`, `casprep cheats` and `casprep giveloadout` don't exist in this build.
+- Switch on the character select screen: on/off, or with Starter Kits installed, who gives the items. Achievements stay enabled.
+- Presets, item rules, the settings menu, random condition, Quickstart, every N layers and updates work the same way. The item list editor opens in the sandbox, or in a run after using cheats. Settings and console item rules can be changed only outside a run. `casprep window`, `casprep reset`, `casprep cheats` and `casprep giveloadout` don't exist in this build.
 - Install either the multiplayer or the standalone build, not both. With both installed, the standalone build doesn't load.
 - If Together is installed too, the standalone build stays idle during multiplayer sessions.
 

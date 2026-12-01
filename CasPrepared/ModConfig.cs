@@ -3,6 +3,9 @@ using UnityEngine;
 
 namespace CasPrepared
 {
+    /// <summary>Who gives the starting items when Starter Kits is installed too (see Interop.LoadoutInterop).</summary>
+    internal enum ItemProviderChoice { CasPrepared, StarterKits }
+
     /// <summary>
     /// Host-side tuning values. Only the host's values matter: clients receive them with every status reply.
     /// Changed through the in-game console (see LoadoutCommands) and persisted in the BepInEx config file.
@@ -18,6 +21,30 @@ namespace CasPrepared
         public static ConfigEntry<float> MaxDistance;
         public static ConfigEntry<int> CrateLifetimeSeconds;
         public static ConfigEntry<KeyCode> MenuKey;
+        public static ConfigEntry<ItemProviderChoice> ItemProvider;
+        public static ConfigEntry<bool> AllowStarterKitsPhysical;
+
+        // random item condition (whole numbers, percent)
+        public static ConfigEntry<bool> RandomCondition;
+        public static ConfigEntry<int> ConditionMinPercent;
+        public static ConfigEntry<int> ConditionMaxPercent;
+        public static ConfigEntry<int> WetChancePercent;
+        public static ConfigEntry<int> FillMinPercent;
+        public static ConfigEntry<int> FillMaxPercent;
+
+        // runs that start deeper (QoL Quickstart and similar)
+        public static ConfigEntry<bool> QuickstartCrate;
+        public static ConfigEntry<bool> QuickstartRandomCondition;
+
+        // another purchase every N layers
+        public static ConfigEntry<bool> RepeatEnabled;
+        public static ConfigEntry<int> RepeatEveryLayers;
+        public static ConfigEntry<int> RepeatBudget;
+
+        public static ConfigEntry<bool> CheckForUpdates;
+
+        /// <summary>Budget of a repeat purchase (0 in the config = same as the main budget).</summary>
+        public static int EffectiveRepeatBudget => RepeatBudget.Value > 0 ? RepeatBudget.Value : Budget.Value;
 
 #if STANDALONE
         private const string Section = "Loadout";
@@ -62,6 +89,43 @@ namespace CasPrepared
                     new AcceptableValueRange<int>(10, 86400)));
 
             MenuKey = cfg.Bind(KeySection, "MenuKey", KeyCode.F6, "Key that toggles the loadout menu.");
+
+            ItemProvider = cfg.Bind("StarterKits", "ItemProvider", ItemProviderChoice.CasPrepared,
+                "Only used when the Starter Kits mod is installed: which mod gives the starting items. " +
+                "CasPrepared = this loadout menu, StarterKits = Starter Kits' full kit (this menu stays off). " +
+                "In multiplayer the host's value applies.");
+            AllowStarterKitsPhysical = cfg.Bind("StarterKits", "AllowStarterKitsPhysical", true,
+                "Only used when the Starter Kits mod is installed and CasPrepared gives the items: " +
+                "let Starter Kits still apply traits, ailments, amputations, prostheses, vitals and skills.");
+
+            const string cond = "ItemCondition";
+            RandomCondition = cfg.Bind(cond, "Enabled", false,
+                "Purchased items arrive in random condition: worn, sometimes wet, magazines and bottles partly filled.");
+            ConditionMinPercent = cfg.Bind(cond, "ConditionMinPercent", 50, Percent("Lowest item condition."));
+            ConditionMaxPercent = cfg.Bind(cond, "ConditionMaxPercent", 100, Percent("Highest item condition."));
+            WetChancePercent = cfg.Bind(cond, "WetChancePercent", 10, Percent("Chance that an item that can get wet arrives wet (it dries like any wet item)."));
+            FillMinPercent = cfg.Bind(cond, "FillMinPercent", 30, Percent("Lowest fill of magazines, guns and liquid containers."));
+            FillMaxPercent = cfg.Bind(cond, "FillMaxPercent", 100, Percent("Highest fill of magazines, guns and liquid containers."));
+
+            const string quick = "Quickstart";
+            QuickstartCrate = cfg.Bind(quick, "RandomCrate", true,
+                "When a run starts deeper than the first layer (QoL Quickstart), skip the menu and give every player " +
+                "a crate of random items worth the budget right away.");
+            QuickstartRandomCondition = cfg.Bind(quick, "RandomCondition", true,
+                "Items of that crate arrive in random condition (uses the ItemCondition ranges).");
+
+            const string repeat = "EveryNLayers";
+            RepeatEnabled = cfg.Bind(repeat, "Enabled", false, "Open the loadout menu again every N layers.");
+            RepeatEveryLayers = cfg.Bind(repeat, "Layers", 3,
+                new ConfigDescription("Every how many layers the menu opens again.", new AcceptableValueRange<int>(1, 20)));
+            RepeatBudget = cfg.Bind(repeat, "Budget", 0,
+                new ConfigDescription("Budget of a repeat purchase. 0 = same as the main budget.", new AcceptableValueRange<int>(0, 1000000)));
+
+            CheckForUpdates = cfg.Bind("Updates", "CheckOnStart", true,
+                "Look for a new CasPrepared release on GitHub when the game starts.");
         }
+
+        private static ConfigDescription Percent(string text) =>
+            new ConfigDescription(text, new AcceptableValueRange<int>(0, 100));
     }
 }

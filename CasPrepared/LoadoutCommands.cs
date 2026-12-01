@@ -56,7 +56,8 @@ namespace CasPrepared
             ConsoleCommandRegistry.Register(_command);
         }
 
-        private static string HostTag(Sub s) => s.Name == "menu" || s.Name == "help" || s.Name == "giveloadout" || s.Name == "cheats" ? string.Empty : HostOnly;
+        private static string HostTag(Sub s) =>
+            s.Name == "menu" || s.Name == "help" || s.Name == "giveloadout" || s.Name == "cheats" || s.Name == "update" ? string.Empty : HostOnly;
 
         private static void AddSubs()
         {
@@ -116,20 +117,60 @@ namespace CasPrepared
                 },
                 i => i == 0 ? PlayerList(false) : null, ("player", "Optional player name or SteamID. Omit for yourself."));
 #endif
+            // ---- Starter Kits ----
+            Add("provider", "Who gives the starting items when Starter Kits is installed: casprepared or starterkits.",
+                p =>
+                {
+                    if (p.Length >= 1)
+                    {
+                        RequireConfigAccess();
+                        ModConfig.ItemProvider.Value = ParseProvider(p[0]);
+                    }
+                    Log("Item provider: " + ModConfig.ItemProvider.Value +
+                        (Interop.LoadoutInterop.StarterKitsInstalled ? string.Empty
+                            : Interop.LoadoutInterop.StarterKitsOutdated
+                                ? $" (Starter Kits is older than {Interop.LoadoutInterop.StarterKitsMinVersion}: CasPrepared gives the items)"
+                                : " (Starter Kits is not installed: CasPrepared gives the items)"));
+                },
+                i => i == 0 ? ProviderList : null, ("casprepared/starterkits", "Omit to show the current value."));
+            Add("skphysical", "Let Starter Kits apply traits, body and skills while CasPrepared gives the items.",
+                p =>
+                {
+                    if (p.Length >= 1)
+                    {
+                        RequireConfigAccess();
+                        ModConfig.AllowStarterKitsPhysical.Value = ParseBool(p[0]);
+                    }
+                    Log("Starter Kits traits/body/skills: " + (ModConfig.AllowStarterKitsPhysical.Value ? "ON" : "OFF"));
+                },
+                i => i == 0 ? OnOffList : null, ("on/off", "Omit to show the current state."));
+
             // ---- item list ----
             Add("setprice", "Set a custom base price for an item (before the multiplier).", SetPrice,
                 i => i == 0 ? Fill(FillKind.Listed) : null, ("item", "Item from the list."), ("price", "Price per unit before the multiplier."));
             Add("resetprice", "Remove a custom price (back to the trader price).", ResetPrice,
                 i => i == 0 ? Fill(FillKind.Priced) : null, ("item/all", "Item with a custom price, or 'all'."));
-            Add("ban", "Hide an item from the list.", Ban,
-                i => i == 0 ? Fill(FillKind.Bannable) : null, ("item", "Item to hide."));
-            Add("unban", "Show a hidden item again.", Unban,
+            Add("ban", "Hide an item from the list. 'all' hides every trader item, to build a list from scratch.", Ban,
+                i => i == 0 ? Fill(FillKind.Bannable) : null, ("item/all", "Item to hide, or 'all'."));
+            Add("unban", "Show a hidden item again. 'all' shows every item.", Unban,
                 i => i == 0 ? Fill(FillKind.Banned) : null, ("item/all", "Hidden item, or 'all'."));
             Add("additem", "Add an item that traders do not sell.", AddItem,
                 i => i == 0 ? Fill(FillKind.Addable) : null, ("item", "Any game item."), ("price", "Base price. Optional when the item has a trader price."));
             Add("removeitem", "Remove an added item.", RemoveItem,
                 i => i == 0 ? Fill(FillKind.Added) : null, ("item", "Item added with casprep additem."));
             Add("items", "List custom prices, hidden and added items.", p => ListRules());
+
+            // ---- updates ----
+            Add("update", "Check GitHub for a new CasPrepared release, or download and install it (finishes on the next start).",
+                p =>
+                {
+                    var what = p.Length >= 1 ? p[0].Trim().ToLowerInvariant() : "check";
+                    if (what == "install") Updater.Install();
+                    else if (what == "check") Updater.Check();
+                    else throw new Exception("Usage: casprep update [check | install]");
+                    Log(Updater.Message ?? "Working...");
+                },
+                i => i == 0 ? UpdateList : null, ("check/install", "check: look for a new release. install: download it."));
         }
 
         private static string Describe(string standalone, string multiplayer)
@@ -201,6 +242,18 @@ namespace CasPrepared
         }
 
         private static readonly List<string> OnOffList = new List<string> { "on", "off" };
+        private static readonly List<string> UpdateList = new List<string> { "check", "install" };
+        private static readonly List<string> ProviderList = new List<string> { "casprepared", "starterkits" };
+
+        private static ItemProviderChoice ParseProvider(string s)
+        {
+            switch (s.Trim().ToLowerInvariant())
+            {
+                case "casprepared": case "casprep": case "cp": return ItemProviderChoice.CasPrepared;
+                case "starterkits": case "starterkit": case "sk": return ItemProviderChoice.StarterKits;
+                default: throw new Exception($"\"{s}\" is not casprepared or starterkits.");
+            }
+        }
 #if !STANDALONE
         private static readonly List<string> OffList = new List<string> { "off" };
 
@@ -229,8 +282,8 @@ namespace CasPrepared
             {
                 case FillKind.Listed: ids = ListedIds(); break;
                 case FillKind.Priced: ids = rules.Prices.Keys.Concat(new[] { "all" }); break;
-                case FillKind.Bannable: ids = ListedIds().Where(id => !rules.IsBanned(id)); break;
-                case FillKind.Banned: ids = rules.Banned.Concat(new[] { "all" }); break;
+                case FillKind.Bannable: ids = ListedIds().Where(id => !rules.IsHidden(id)).Concat(new[] { "all" }); break;
+                case FillKind.Banned: ids = ListedIds().Where(rules.IsHidden).Concat(new[] { "all" }); break;
                 case FillKind.Addable:
                     var listed = new HashSet<string>(ListedIds());
                     ids = LoadoutCatalog.AllItemIds.Where(id => !listed.Contains(id));
@@ -286,10 +339,17 @@ namespace CasPrepared
         private static void Ban(string[] p)
         {
             RequireConfigAccess();
-            if (p.Length < 1) throw new Exception("Usage: casprep ban <item>");
+            if (p.Length < 1) throw new Exception("Usage: casprep ban <item | all>");
+            if (IsAll(p[0]))
+            {
+                ItemRulesStore.Local.HideEverything();
+                ItemRulesStore.Save();
+                Log("Every trader item is hidden. Show items one by one with casprep unban <item>, or add your own with casprep additem.");
+                return;
+            }
             var id = ResolveItem(p[0], ListedIds(), out var known) ?? throw new Exception(known != null
                 ? $"'{known}' is not in the list anyway." : UnknownItem(p[0]));
-            if (!ItemRulesStore.Local.Ban(id)) throw new Exception($"'{id}' is already hidden.");
+            if (!ItemRulesStore.Local.SetHidden(id, true)) throw new Exception($"'{id}' is already hidden.");
             ItemRulesStore.Save();
             Log($"{LoadoutCatalog.NameOf(id)} ({id}) is hidden from the list.");
         }
@@ -301,13 +361,14 @@ namespace CasPrepared
             var rules = ItemRulesStore.Local;
             if (IsAll(p[0]))
             {
-                var n = rules.UnbanAll();
+                var n = rules.HiddenCount(ListedIds().Distinct());
+                rules.ShowEverything();
                 ItemRulesStore.Save();
                 Log($"{n} item(s) back in the list.");
                 return;
             }
-            var id = ResolveItem(p[0], rules.Banned, out _) ?? throw new Exception($"'{p[0]}' is not hidden.");
-            rules.Unban(id);
+            var id = ResolveItem(p[0], ListedIds().Where(rules.IsHidden), out _) ?? throw new Exception($"'{p[0]}' is not hidden.");
+            rules.SetHidden(id, false);
             ItemRulesStore.Save();
             Log($"{LoadoutCatalog.NameOf(id)} ({id}) is back in the list.");
         }
@@ -320,7 +381,7 @@ namespace CasPrepared
             var rules = ItemRulesStore.Local;
             var id = ResolveItem(p[0], LoadoutCatalog.AllItemIds, out _) ?? throw new Exception(UnknownItem(p[0]));
             if (LoadoutCatalog.TryGetBase(id, out _))
-                throw new Exception(rules.IsBanned(id)
+                throw new Exception(rules.IsHidden(id)
                     ? $"'{id}' is a trader item that you hid. Use: casprep unban {id}"
                     : $"'{id}' is already in the list (traders sell it).");
             if (rules.IsAdded(id)) throw new Exception($"'{id}' is already added.");
@@ -350,7 +411,7 @@ namespace CasPrepared
         private static void ListRules()
         {
             var rules = ItemRulesStore.Local;
-            if (rules.Prices.Count == 0 && rules.BannedCount == 0 && rules.AddedCount == 0)
+            if (rules.IsEmpty)
             {
                 Log("No item rules: the list matches the traders.");
                 Log("File: " + ItemRulesStore.FilePath);
@@ -360,7 +421,7 @@ namespace CasPrepared
             {
                 Log("Added:");
                 foreach (var id in rules.Added.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
-                    Log($"  {LoadoutCatalog.NameOf(id)} ({id})" + (rules.IsBanned(id) ? " - hidden" : string.Empty));
+                    Log($"  {LoadoutCatalog.NameOf(id)} ({id})" + (rules.IsHidden(id) ? " - hidden" : string.Empty));
             }
             if (rules.Prices.Count > 0)
             {
@@ -371,7 +432,13 @@ namespace CasPrepared
                     Log($"  {LoadoutCatalog.NameOf(pair.Key)} ({pair.Key}): {Num(pair.Value)} (trader {Num(trader)})");
                 }
             }
-            if (rules.BannedCount > 0)
+            if (rules.HideAll)
+            {
+                Log("Every trader item is hidden (casprep ban all). Shown anyway:");
+                foreach (var id in rules.Shown.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    Log($"  {LoadoutCatalog.NameOf(id)} ({id})");
+            }
+            else if (rules.BannedCount > 0)
             {
                 Log("Hidden:");
                 foreach (var id in rules.Banned.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
@@ -412,10 +479,17 @@ namespace CasPrepared
 
         // ---- status ----
 
+        private static string ProviderSummary() =>
+            "Starting items: " + Interop.LoadoutInterop.LocalItemProvider +
+            (Interop.LoadoutInterop.StarterKitsInstalled
+                ? $" (Starter Kits installed, its traits/body/skills: {(ModConfig.AllowStarterKitsPhysical.Value ? "on" : "off")})"
+                : string.Empty);
+
         private static string RulesSummary()
         {
             var r = ItemRulesStore.Local;
-            return $"Item rules: {r.Prices.Count} custom price(s), {r.BannedCount} hidden, {r.AddedCount} added (casprep items).";
+            return $"Item rules: {r.Prices.Count} custom price(s), {r.HiddenCount(ListedIds().Distinct())} hidden" +
+                   (r.HideAll ? " (everything hidden mode)" : string.Empty) + $", {r.AddedCount} added (casprep items).";
         }
 
         private static void Status()
@@ -424,6 +498,7 @@ namespace CasPrepared
             Log("Loadout menu: " + (ModConfig.Enabled.Value ? "ON" : "OFF"));
             Log($"Budget {ModConfig.Budget.Value}, multiplier x{Num(ModConfig.PriceMultiplier.Value)}, " +
                 $"radius {ModConfig.MaxDistance.Value.ToString("0.#", CultureInfo.InvariantCulture)}, crate {ModConfig.CrateLifetimeSeconds.Value}s");
+            Log(ProviderSummary());
             Log(RulesSummary());
             Log("This run: " + LoadoutClient.DescribeState());
 #else
@@ -431,6 +506,7 @@ namespace CasPrepared
             Log("Loadout menu: " + (ModConfig.Enabled.Value ? "ON" : "OFF"));
             Log($"Budget {ModConfig.Budget.Value}, multiplier x{Num(ModConfig.PriceMultiplier.Value)}, " +
                 $"window {(ModConfig.WindowSeconds.Value <= 0 ? "off" : ModConfig.WindowSeconds.Value + "s")}, radius {ModConfig.MaxDistance.Value.ToString("0.#", CultureInfo.InvariantCulture)}, crate {ModConfig.CrateLifetimeSeconds.Value}s");
+            Log(ProviderSummary());
             Log(RulesSummary());
             foreach (var line in LoadoutServer.DescribePlayers()) Log(line);
 #endif
@@ -504,9 +580,12 @@ namespace CasPrepared
         public static string ConfigLockReason()
         {
             if (WorldGeneration.world != null)
-                return "Settings are locked during a run. Change them in the main menu.";
+                return Text.SettingsLockedRun;
             return null;
         }
+
+        /// <summary>Settings menu rows: same rule as the console.</summary>
+        public static string MenuLockReason() => ConfigLockReason();
 #else
         /// <summary>
         /// Settings can change freely in the main menu. During a running multiplayer campaign
@@ -516,8 +595,18 @@ namespace CasPrepared
         {
             if (Net.IsRunning && !Net.IsServer) return "Host only.";
             if (Net.IsRunning && WorldGeneration.world != null && !Multiplayer.rules.sv_cheats)
-                return "Settings are locked during a running campaign. Change them in the main menu or enable sv_cheats.";
+                return Text.SettingsLockedCampaign;
             return null;
+        }
+
+        /// <summary>
+        /// Settings menu rows. A client's own values only matter when they host, so they may change them
+        /// any time; the host of a running campaign follows the console rule.
+        /// </summary>
+        public static string MenuLockReason()
+        {
+            if (Net.IsRunning && !Net.IsServer) return null;
+            return ConfigLockReason();
         }
 
         private static void RequireHost()

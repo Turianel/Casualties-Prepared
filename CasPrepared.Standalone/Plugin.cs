@@ -18,7 +18,7 @@ namespace CasPrepared
         public const string ModGUID = "com.casprepared.standalone";
         public const string MultiplayerGUID = "com.casprepared.loadout";
         public const string ModName = "CasPrepared Standalone";
-        public const string ModVersion = "1.1.0";
+        public const string ModVersion = "1.2.0";
 
         internal static new ManualLogSource Logger;
         private readonly Harmony _harmony = new Harmony(ModGUID);
@@ -31,21 +31,29 @@ namespace CasPrepared
             Logger = base.Logger;
 
             ModConfig.Init(Config);
+            Text.RegisterAll();
+            SettingsMenu.Register();
             ItemRulesStore.Load();
             SupplyCrate.Register();
             LoadoutClient.Init();
             LoadoutCommands.Register();
             _harmony.PatchAll();
 
+            ModRunner.Start(Tick, Gui);
+
             Logger.LogInfo($"{ModName} v{ModVersion} loaded.");
         }
 
-        public void Update()
+        private void Tick()
         {
             try
             {
                 LoadoutClient.Tick();
                 LoadoutUI.RangeTick();
+                ItemCondition.Tick();
+                RuleEditor.Tick();
+                Updater.Tick();
+                Interop.LoadoutInterop.LogChanges();
             }
             catch (Exception e)
             {
@@ -57,12 +65,13 @@ namespace CasPrepared
             }
         }
 
-        public void OnGUI()
+        private void Gui()
         {
             try
             {
                 SoloMenu.Draw();
                 LoadoutUI.Draw();
+                Updater.DrawNotice();
             }
             catch (Exception e)
             {

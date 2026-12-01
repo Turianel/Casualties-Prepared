@@ -63,7 +63,7 @@ namespace CasPrepared
                 return;
             }
             float u = PixelSkin.Unit;
-            float w = Mathf.Min(18f * u, Screen.width * 0.45f);
+            float w = Mathf.Min(20.7f * u, Screen.width * 0.45f);
             float gap = u * 0.3f;
             float x = main.xMax + gap;
             if (x + w > Screen.width) x = main.x - gap - w;
@@ -88,7 +88,7 @@ namespace CasPrepared
             GUILayout.BeginVertical();
 
             GUILayout.BeginHorizontal(GUILayout.Height(u * 1.8f));
-            GUILayout.Label("PRESETS", PixelSkin.Title, GUILayout.ExpandHeight(true));
+            PixelSkin.FitLabel(Text.PresetsTitle, PixelSkin.Title, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("X", PixelSkin.SmallButton, GUILayout.Width(u * 1.6f), GUILayout.Height(u * 1.6f))) Close();
             GUILayout.EndHorizontal();
@@ -131,8 +131,8 @@ namespace CasPrepared
             _scroll = GUILayout.BeginScrollView(_scroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             if (presets.Count == 0)
             {
-                GUILayout.Label("No presets yet.", PixelSkin.Muted);
-                GUILayout.Label("Pick items, type a name above and press save.", PixelSkin.Small);
+                GUILayout.Label(Text.NoPresets, PixelSkin.Muted);
+                GUILayout.Label(Text.NoPresetsHint, RuleEditor.Wrap(PixelSkin.Small));
             }
             else
             {
@@ -202,15 +202,15 @@ namespace CasPrepared
             if (p != null)
             {
                 long cost = CostOf(p, LoadoutClient.Multiplier, out var missing);
-                text = $"{p.Name}: {p.Count} items, cost {cost} / {LoadoutClient.Budget}";
-                if (missing > 0) text += $"\n* {missing} item type(s) not available here, skipped on load";
+                text = Text.F(Text.PresetInfo, p.Name, p.Count, cost, LoadoutClient.Budget);
+                if (missing > 0) text += "\n" + Text.F(Text.PresetMissing, missing);
             }
             else
             {
 #if STANDALONE
-                text = "Select a preset. Costs use the current prices.";
+                text = Text.PresetSelectLocal;
 #else
-                text = "Select a preset. Costs use this host's prices.";
+                text = Text.PresetSelectHost;
 #endif
             }
             GUILayout.Label(text, PixelSkin.Small, GUILayout.Height(u * 2.1f));
@@ -223,7 +223,7 @@ namespace CasPrepared
         {
             if (existing != null && !Confirm("save:" + existing.Name.ToLowerInvariant()))
             {
-                Say($"Click again to overwrite '{existing.Name}'.", true);
+                Say(Text.F(Text.PresetOverwrite, existing.Name), true);
                 return;
             }
             var error = PresetStore.Save(name, LoadoutUI.SelectionSnapshot());
@@ -235,26 +235,26 @@ namespace CasPrepared
             _name = string.Empty;
             GUI.FocusControl(null);
             _selected = PresetStore.Find(name);
-            Say($"Saved '{name}'.", false);
+            Say(Text.F(Text.PresetSaved, name), false);
         }
 
         private static void Delete(LoadoutPreset preset)
         {
             if (!Confirm("del:" + preset.Name.ToLowerInvariant()))
             {
-                Say($"Click again to delete '{preset.Name}'.", true);
+                Say(Text.F(Text.PresetDelete, preset.Name), true);
                 return;
             }
             var error = PresetStore.Delete(preset);
             if (error == null && preset == _selected) _selected = null;
-            Say(error ?? $"Deleted '{preset.Name}'.", error != null);
+            Say(error ?? Text.F(Text.PresetDeleted, preset.Name), error != null);
         }
 
         private static void Load(LoadoutPreset preset)
         {
             _confirmKey = null;
             int skipped = LoadoutUI.LoadSelection(preset.Items);
-            Say(skipped > 0 ? $"Loaded '{preset.Name}', {skipped} item(s) skipped." : $"Loaded '{preset.Name}'.", skipped > 0);
+            Say(skipped > 0 ? Text.F(Text.PresetLoadedSkipped, preset.Name, skipped) : Text.F(Text.PresetLoaded, preset.Name), skipped > 0);
         }
 
         private static bool Confirm(string key)

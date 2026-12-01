@@ -6,10 +6,49 @@ namespace CasPrepared
     /// <summary>Small pixel-art icons drawn from text masks ('#' = pixel), tinted when drawn.</summary>
     internal static class PixelIcons
     {
-        public enum Icon { Load, Save, Delete }
+        public enum Icon { Load, Save, Delete, Eye, EyeOff, Plus }
 
         private static readonly Dictionary<Icon, string[]> Masks = new Dictionary<Icon, string[]>
         {
+            // open eye: item is listed
+            [Icon.Eye] = new[]
+            {
+                ".........",
+                "..#####..",
+                ".#.....#.",
+                "#...#...#",
+                "#..###..#",
+                "#...#...#",
+                ".#.....#.",
+                "..#####..",
+                ".........",
+            },
+            // crossed-out eye: item is hidden
+            [Icon.EyeOff] = new[]
+            {
+                "#........",
+                ".######..",
+                ".##....#.",
+                "#..##...#",
+                "#..###..#",
+                "#...#...#",
+                ".#....##.",
+                "..#####.#",
+                "........#",
+            },
+            // plus: add an item that traders do not sell
+            [Icon.Plus] = new[]
+            {
+                ".........",
+                "....#....",
+                "....#....",
+                "....#....",
+                ".#######.",
+                "....#....",
+                "....#....",
+                "....#....",
+                ".........",
+            },
             // arrow down into a tray
             [Icon.Load] = new[]
             {

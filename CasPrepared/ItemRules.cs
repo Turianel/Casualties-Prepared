@@ -12,23 +12,34 @@ namespace CasPrepared
 {
     /// <summary>
     /// Host-side changes to the item list: custom base prices (before the multiplier),
-    /// hidden (banned) items and extra items that traders do not sell.
+    /// hidden items and extra items that traders do not sell.
+    /// Two hiding modes: normally every item is listed except the hidden ones ("banned");
+    /// with HideAll only items listed in "shown" and the added items are offered (build a list from scratch).
     /// </summary>
     internal sealed class ItemRules
     {
         private const string KeyPrices = "prices";
         private const string KeyBanned = "banned";
         private const string KeyAdded = "added";
+        private const string KeyHideAll = "hideAll";
+        private const string KeyShown = "shown";
 
         private readonly Dictionary<string, float> _prices = new Dictionary<string, float>(StringComparer.Ordinal);
         private readonly HashSet<string> _banned = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _added = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _shown = new HashSet<string>(StringComparer.Ordinal);
 
         public IReadOnlyDictionary<string, float> Prices => _prices;
         public IEnumerable<string> Banned => _banned;
         public IEnumerable<string> Added => _added;
         public int BannedCount => _banned.Count;
         public int AddedCount => _added.Count;
+        public IEnumerable<string> Shown => _shown;
+        /// <summary>Everything is hidden except the items in Shown and the added items.</summary>
+        public bool HideAll { get; private set; }
+        /// <summary>Items hidden by these rules among <paramref name="listed"/> (trader list plus added items).</summary>
+        public int HiddenCount(IEnumerable<string> listed) => listed.Count(IsHidden);
+        public bool IsEmpty => _prices.Count == 0 && _banned.Count == 0 && _added.Count == 0 && _shown.Count == 0 && !HideAll;
 
         /// <summary>Bumped on every change (local cache key).</summary>
         public int Revision { get; private set; }
@@ -41,15 +52,54 @@ namespace CasPrepared
         }
 
         public bool TryGetPrice(string id, out float price) => _prices.TryGetValue(id, out price);
-        public bool IsBanned(string id) => _banned.Contains(id);
         public bool IsAdded(string id) => _added.Contains(id);
+
+        /// <summary>The item is not offered (added items are hidden only when banned explicitly).</summary>
+        public bool IsHidden(string id)
+        {
+            if (_banned.Contains(id)) return true;
+            return HideAll && !_added.Contains(id) && !_shown.Contains(id);
+        }
+
+        /// <summary>Hides or shows one item in either mode. Returns false when nothing changed.</summary>
+        public bool SetHidden(string id, bool hidden)
+        {
+            if (IsHidden(id) == hidden) return false;
+            if (hidden)
+            {
+                if (HideAll && !_added.Contains(id)) _shown.Remove(id);
+                else _banned.Add(id);
+            }
+            else
+            {
+                _banned.Remove(id);
+                if (HideAll && !_added.Contains(id)) _shown.Add(id);
+            }
+            Changed();
+            return true;
+        }
+
+        /// <summary>Hides every trader item; added items stay. Start of a list built from scratch.</summary>
+        public void HideEverything()
+        {
+            HideAll = true;
+            _shown.Clear();
+            _banned.RemoveWhere(id => !_added.Contains(id));
+            Changed();
+        }
+
+        /// <summary>Shows every item again (back to the normal mode).</summary>
+        public void ShowEverything()
+        {
+            HideAll = false;
+            _shown.Clear();
+            _banned.Clear();
+            Changed();
+        }
 
         public void SetPrice(string id, float price) { _prices[id] = price; Changed(); }
         public bool ResetPrice(string id) { var r = _prices.Remove(id); if (r) Changed(); return r; }
         public int ResetAllPrices() { var n = _prices.Count; _prices.Clear(); if (n > 0) Changed(); return n; }
-        public bool Ban(string id) { var r = _banned.Add(id); if (r) Changed(); return r; }
-        public bool Unban(string id) { var r = _banned.Remove(id); if (r) Changed(); return r; }
-        public int UnbanAll() { var n = _banned.Count; _banned.Clear(); if (n > 0) Changed(); return n; }
         public bool Add(string id) { var r = _added.Add(id); if (r) Changed(); return r; }
 
         /// <summary>Removes an extra item together with its custom price and hidden flag.</summary>
@@ -58,6 +108,7 @@ namespace CasPrepared
             if (!_added.Remove(id)) return false;
             _prices.Remove(id);
             _banned.Remove(id);
+            _shown.Remove(id);
             Changed();
             return true;
         }
@@ -76,7 +127,9 @@ namespace CasPrepared
             {
                 [KeyPrices] = prices,
                 [KeyBanned] = new JArray(_banned.OrderBy(x => x, StringComparer.Ordinal)),
-                [KeyAdded] = new JArray(_added.OrderBy(x => x, StringComparer.Ordinal))
+                [KeyAdded] = new JArray(_added.OrderBy(x => x, StringComparer.Ordinal)),
+                [KeyHideAll] = HideAll,
+                [KeyShown] = new JArray(_shown.OrderBy(x => x, StringComparer.Ordinal))
             };
         }
 
@@ -86,6 +139,8 @@ namespace CasPrepared
             _prices.Clear();
             _banned.Clear();
             _added.Clear();
+            _shown.Clear();
+            HideAll = false;
             if (json is JObject obj)
             {
                 if (obj[KeyPrices] is JObject prices)
@@ -98,6 +153,8 @@ namespace CasPrepared
                     }
                 ReadSet(obj[KeyBanned], _banned);
                 ReadSet(obj[KeyAdded], _added);
+                ReadSet(obj[KeyShown], _shown);
+                HideAll = obj[KeyHideAll]?.Type == JTokenType.Boolean && obj.Value<bool>(KeyHideAll);
             }
             Revision++;
             Hash = string.IsNullOrEmpty(hash) ? ComputeHash() : hash;
@@ -143,7 +200,8 @@ namespace CasPrepared
             {
                 if (!File.Exists(FilePath)) return;
                 Local.ReplaceWith(JToken.Parse(File.ReadAllText(FilePath)));
-                Plugin.Logger.LogInfo($"Item rules loaded: {Local.Prices.Count} custom prices, {Local.BannedCount} hidden, {Local.AddedCount} added.");
+                Plugin.Logger.LogInfo($"Item rules loaded: {Local.Prices.Count} custom prices, {Local.AddedCount} added" +
+                                      (Local.HideAll ? $", everything hidden except {Local.Shown.Count()} item(s)." : $", {Local.BannedCount} hidden."));
             }
             catch (Exception e)
             {

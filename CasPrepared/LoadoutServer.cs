@@ -15,22 +15,43 @@ namespace CasPrepared
     /// Host-authoritative loadout logic. Runs only where Net.IsServer.
     /// Tracks each player (by SteamID, falling back to name) from the moment their body first appears,
     /// enforces time window + distance limit, validates purchases and spawns the supply crate.
+    /// Layers: the first purchase can happen on any layer; with "every N layers" on, another one opens
+    /// on every Nth layer below the campaign's start layer (own budget). A run that starts deeper
+    /// (QoL Quickstart) gives every player a random crate instead of the first menu.
     /// </summary>
     internal static class LoadoutServer
     {
         private enum RecordState { Used, Expired }
+
+        private enum Offer { None, First, Repeat }
+
+        /// <summary>Last purchase (or lost chance) of a player, and the layer it belongs to.</summary>
+        private sealed class Record
+        {
+            public RecordState State;
+            public int Layer;
+            public bool Quickstart;
+        }
 
         private sealed class Pending
         {
             public ushort ClientId;
             public Vector2 Origin;
             public float StartTime;
+            public int Layer;
+            public bool Repeat;
         }
 
-        // Persisted per campaign (save file): players who already used / lost their chance.
-        private static readonly Dictionary<string, RecordState> Records = new Dictionary<string, RecordState>();
+        // Persisted per campaign (save file).
+        private static readonly Dictionary<string, Record> Records = new Dictionary<string, Record>();
         // Session only: players whose menu window is currently open.
         private static readonly Dictionary<string, Pending> PendingByKey = new Dictionary<string, Pending>();
+
+        // Campaign: layer it started on, and whether it was a deeper (Quickstart) start. Persisted too.
+        private static bool _campaignKnown;
+        private static int _startLayer;
+        private static bool _quickstart;
+        private static int _layer = -1;
 
         private static float _nextTick;
 
@@ -48,7 +69,8 @@ namespace CasPrepared
                 (uint sender, JToken payload) => HandleGive(sender, payload, fromHost: false));
         }
 
-        public static bool Enabled => ModConfig.Enabled.Value;
+        /// <summary>Our menu is on and, when Starter Kits is installed, the host picked CasPrepared for items.</summary>
+        public static bool Enabled => Interop.LoadoutInterop.CasPreparedGivesItems;
 
         /// <summary>Local entry point for the host's own player (no network round-trip).</summary>
         public static JToken HandleLocal(string channel, uint sender, JToken payload)
@@ -66,6 +88,8 @@ namespace CasPrepared
             return WorldGeneration.world != null && WorldGeneration.world.worldExists;
         }
 
+        private static int CurrentLayer => WorldGeneration.world != null ? WorldGeneration.world.biomeDepth : 0;
+
         public static void Tick()
         {
             // Records belong to the campaign (world/save), not to the server session - kept across sessions.
@@ -73,7 +97,28 @@ namespace CasPrepared
             if (Time.unscaledTime < _nextTick) return;
             _nextTick = Time.unscaledTime + 0.5f;
 
+            EnsureCampaign();
+            if (!WorldGeneration.world.generatingWorld && _layer != CurrentLayer)
+            {
+                // a new layer: windows of the previous one are gone
+                _layer = CurrentLayer;
+                foreach (var key in PendingByKey.Keys.ToList()) Expire(key, key, "went to another layer");
+            }
             TrackPlayers();
+        }
+
+        /// <summary>
+        /// First look at a new campaign. Mods that start the run deeper (QoL Quickstart) set debugStartDepth
+        /// in their own WorldGeneration.Awake postfix, so this waits until the world exists.
+        /// A loaded save overrides these values from its own data.
+        /// </summary>
+        private static void EnsureCampaign()
+        {
+            if (_campaignKnown) return;
+            _campaignKnown = true;
+            _startLayer = CurrentLayer;
+            _quickstart = !SaveSystem.loadedRun && WorldGeneration.world.debugStartDepth > 0;
+            if (_quickstart) Plugin.Logger.LogInfo($"Run starts on layer {_startLayer + 1}: Quickstart rules apply.");
         }
 
         private static void TrackPlayers()
@@ -84,7 +129,6 @@ namespace CasPrepared
                 if (plr == null) continue;
                 var key = KeyOf(plr);
                 present.Add(key);
-                if (Records.ContainsKey(key)) continue;
                 // Windows are opened by the player's own "ready" status request (see TryOpenWindow),
                 // because during the loading screen the body sits at a temporary position.
                 if (!PendingByKey.TryGetValue(key, out var pending)) continue;
@@ -98,6 +142,30 @@ namespace CasPrepared
             foreach (var key in PendingByKey.Keys.Where(k => !present.Contains(k)).ToList())
                 Expire(key, key, "left the game");
         }
+
+        // ---- layers ----
+
+        private static bool RepeatOn => ModConfig.RepeatEnabled.Value && ModConfig.RepeatEveryLayers.Value > 0;
+
+        private static bool IsRepeatLayer(int layer) =>
+            RepeatOn && layer > _startLayer && (layer - _startLayer) % ModConfig.RepeatEveryLayers.Value == 0;
+
+        /// <summary>First repeat layer after <paramref name="layer"/>, or -1 when repeats are off.</summary>
+        private static int NextRepeatLayer(int layer)
+        {
+            if (!RepeatOn) return -1;
+            int n = ModConfig.RepeatEveryLayers.Value;
+            int steps = Math.Max(0, layer - _startLayer) / n + 1;
+            return _startLayer + steps * n;
+        }
+
+        private static Offer OfferFor(string key, int layer)
+        {
+            if (!Records.TryGetValue(key, out var record)) return Offer.First;
+            return record.Layer < layer && IsRepeatLayer(layer) ? Offer.Repeat : Offer.None;
+        }
+
+        private static int BudgetOf(bool repeat) => repeat ? ModConfig.EffectiveRepeatBudget : ModConfig.Budget.Value;
 
         /// <summary>Returns null when the window is still valid, otherwise a human-readable reason.</summary>
         private static string Evaluate(Pending pending, ScavPlayer plr, out float remaining, out float distance)
@@ -125,8 +193,9 @@ namespace CasPrepared
 
         private static void Expire(string key, string name, string reason)
         {
+            int layer = PendingByKey.TryGetValue(key, out var pending) ? pending.Layer : CurrentLayer;
             PendingByKey.Remove(key);
-            Records[key] = RecordState.Expired;
+            Records[key] = new Record { State = RecordState.Expired, Layer = layer };
             Plugin.Logger.LogInfo($"Loadout window closed for {name}: {reason}.");
         }
 
@@ -148,6 +217,9 @@ namespace CasPrepared
                 [P.KeyBudget] = ModConfig.Budget.Value,
                 [P.KeyMultiplier] = ModConfig.PriceMultiplier.Value,
                 [P.KeyMaxDistance] = ModConfig.MaxDistance.Value,
+                [P.KeyProvider] = Interop.LoadoutInterop.LocalItemProvider,
+                [P.KeySkPhysical] = ModConfig.AllowStarterKitsPhysical.Value,
+                [P.KeyLayer] = CurrentLayer + 1,
                 [P.KeyState] = P.StateWaiting
             };
             if (!Enabled)
@@ -158,12 +230,6 @@ namespace CasPrepared
             if (plr == null) return status;
 
             var key = KeyOf(plr);
-            if (Records.TryGetValue(key, out var record))
-            {
-                status[P.KeyState] = record == RecordState.Used ? P.StateUsed : P.StateExpired;
-                return status;
-            }
-
             if (PendingByKey.TryGetValue(key, out var pending))
             {
                 var reason = Evaluate(pending, plr, out var remaining, out var distance);
@@ -172,13 +238,30 @@ namespace CasPrepared
                     Expire(key, plr.playerName, reason);
                     status[P.KeyState] = P.StateExpired;
                     status[P.KeyReason] = reason;
+                    AddNextLayer(status, CurrentLayer);
                     return status;
                 }
                 status[P.KeyState] = P.StateAvailable;
+                status[P.KeyBudget] = BudgetOf(pending.Repeat);
+                status[P.KeyRepeat] = pending.Repeat;
                 status[P.KeyRemaining] = remaining;
                 status[P.KeyDistance] = distance;
+                return status;
+            }
+
+            if (Records.TryGetValue(key, out var record) && OfferFor(key, CurrentLayer) == Offer.None)
+            {
+                status[P.KeyState] = record.State == RecordState.Used ? P.StateUsed : P.StateExpired;
+                if (record.Quickstart && record.Layer == CurrentLayer) status[P.KeyReason] = P.ReasonQuickstart;
+                AddNextLayer(status, Math.Max(record.Layer, CurrentLayer));
             }
             return status;
+        }
+
+        private static void AddNextLayer(JObject status, int fromLayer)
+        {
+            var next = NextRepeatLayer(fromLayer);
+            if (next >= 0) status[P.KeyNextLayer] = next + 1;
         }
 
         private static JToken HandleStatus(uint sender, JToken payload)
@@ -201,16 +284,40 @@ namespace CasPrepared
         {
             if (!Enabled || plr == null || plr.body == null || !plr.body.alive) return;
             if (!WorldReady() || WorldGeneration.world.generatingWorld) return;
+            EnsureCampaign();
             var key = KeyOf(plr);
-            if (Records.ContainsKey(key) || PendingByKey.ContainsKey(key)) return;
+            if (PendingByKey.ContainsKey(key)) return;
+            int layer = CurrentLayer;
+            var offer = OfferFor(key, layer);
+            if (offer == Offer.None) return;
+
+            if (offer == Offer.First && _quickstart && ModConfig.QuickstartCrate.Value)
+            {
+                GiveQuickstart(plr, key, layer);
+                return;
+            }
 
             PendingByKey[key] = new Pending
             {
                 ClientId = plr.playerId.id,
                 Origin = plr.body.transform.position,
-                StartTime = Time.realtimeSinceStartup
+                StartTime = Time.realtimeSinceStartup,
+                Layer = layer,
+                Repeat = offer == Offer.Repeat
             };
-            Plugin.Logger.LogInfo($"Loadout window opened for {plr.playerName} ({key}) at {plr.body.transform.position}.");
+            Plugin.Logger.LogInfo($"Loadout window opened for {plr.playerName} ({key}) on layer {layer + 1}" +
+                                  (offer == Offer.Repeat ? " (repeat purchase)" : string.Empty) + $" at {plr.body.transform.position}.");
+        }
+
+        /// <summary>Deeper start: a random crate worth the budget instead of the first menu.</summary>
+        private static void GiveQuickstart(ScavPlayer plr, string key, int layer)
+        {
+            var order = LoadoutOrder.Random(ModConfig.Budget.Value, out var cost);
+            if (order.Count > 0) LoadoutOrder.Spawn(plr.body, order, ModConfig.QuickstartRandomCondition.Value);
+            Records[key] = new Record { State = RecordState.Used, Layer = layer, Quickstart = true };
+            var msg = $"{plr.playerName} received a random Quickstart crate ({order.Sum(l => l.Count)} items, cost {cost}/{ModConfig.Budget.Value}).";
+            Plugin.Logger.LogInfo(msg);
+            ConsoleScript.instance?.LogToConsole(msg);
         }
 
         /// <summary>A new WorldGeneration means a new run or a loaded save: start a fresh campaign.
@@ -219,6 +326,10 @@ namespace CasPrepared
         {
             Records.Clear();
             PendingByKey.Clear();
+            _campaignKnown = false;
+            _startLayer = 0;
+            _quickstart = false;
+            _layer = -1;
         }
 
         private static JToken HandleBuy(uint sender, JToken payload)
@@ -253,9 +364,12 @@ namespace CasPrepared
             if (!Enabled) return "The host has turned the loadout menu off.";
             if (plr == null) return "Player not found on host.";
             var key = KeyOf(plr);
-            if (Records.TryGetValue(key, out var record))
-                return record == RecordState.Used ? "Loadout already taken this campaign." : "Loadout window has closed.";
-            if (!PendingByKey.TryGetValue(key, out var pending)) return "Loadout is not available yet.";
+            if (!PendingByKey.TryGetValue(key, out var pending))
+            {
+                if (Records.TryGetValue(key, out var record))
+                    return record.State == RecordState.Used ? "Loadout already taken." : "Loadout window has closed.";
+                return "Loadout is not available yet.";
+            }
 
             var reason = Evaluate(pending, plr, out _, out _);
             if (reason != null)
@@ -276,14 +390,16 @@ namespace CasPrepared
                 catch { return "Bad amount for " + (LoadoutCatalog.TryGet(prop.Name, out var bad) ? bad.Name : prop.Name); }
                 selection.Add(new KeyValuePair<string, int>(prop.Name, count));
             }
-            var error = LoadoutOrder.Build(selection, out var order, out var cost, out var total);
+            int budget = BudgetOf(pending.Repeat);
+            var error = LoadoutOrder.Build(selection, budget, out var order, out var cost, out var total);
             if (error != null) return error;
 
             LoadoutOrder.Spawn(plr.body, order);
 
             PendingByKey.Remove(key);
-            Records[key] = RecordState.Used;
-            var msg = $"{plr.playerName} received a loadout ({total} items, cost {cost}/{ModConfig.Budget.Value}).";
+            Records[key] = new Record { State = RecordState.Used, Layer = pending.Layer };
+            var msg = $"{plr.playerName} received a loadout ({total} items, cost {cost}/{budget})" +
+                      (pending.Repeat ? $", repeat purchase on layer {pending.Layer + 1}." : ".");
             Plugin.Logger.LogInfo(msg);
             if (ConsoleScript.instance != null) ConsoleScript.instance.LogToConsole(msg);
             return null;
@@ -344,9 +460,19 @@ namespace CasPrepared
             var key = KeyOf(plr);
             Records.Remove(key);
             PendingByKey.Remove(key);
-            // Open right away at the current position; if the body is not in the world yet,
-            // the player's next "ready" status check opens it after spawning.
-            TryOpenWindow(plr);
+            // A granted menu is always a normal one, never the Quickstart crate.
+            bool quick = _quickstart;
+            _quickstart = false;
+            try
+            {
+                // Open right away at the current position; if the body is not in the world yet,
+                // the player's next "ready" status check opens it after spawning.
+                TryOpenWindow(plr);
+            }
+            finally
+            {
+                _quickstart = quick;
+            }
 
             message = PendingByKey.ContainsKey(key)
                 ? $"Loadout menu granted to {plr.playerName}."
@@ -359,15 +485,23 @@ namespace CasPrepared
 
         public static IEnumerable<string> DescribePlayers()
         {
+            if (RepeatOn)
+            {
+                var next = NextRepeatLayer(CurrentLayer);
+                yield return $"Layer {CurrentLayer + 1}; repeat purchases every {ModConfig.RepeatEveryLayers.Value} layer(s), " +
+                             $"next on layer {next + 1}, budget {ModConfig.EffectiveRepeatBudget}.";
+            }
             foreach (var plr in ScavPlayer.AllPlayers.ToList())
             {
                 if (plr == null) continue;
                 var key = KeyOf(plr);
                 string state;
-                if (Records.TryGetValue(key, out var rec)) state = rec.ToString().ToLowerInvariant();
-                else if (PendingByKey.TryGetValue(key, out var p))
-                    state = ModConfig.WindowSeconds.Value <= 0 ? "available (no time limit)"
-                        : $"available ({Mathf.Max(0f, ModConfig.WindowSeconds.Value - (Time.realtimeSinceStartup - p.StartTime)):0}s left)";
+                if (PendingByKey.TryGetValue(key, out var p))
+                    state = (p.Repeat ? "repeat purchase " : string.Empty) +
+                            (ModConfig.WindowSeconds.Value <= 0 ? "available (no time limit)"
+                                : $"available ({Mathf.Max(0f, ModConfig.WindowSeconds.Value - (Time.realtimeSinceStartup - p.StartTime)):0}s left)");
+                else if (Records.TryGetValue(key, out var rec))
+                    state = (rec.Quickstart ? "quickstart crate" : rec.State.ToString().ToLowerInvariant()) + $" on layer {rec.Layer + 1}";
                 else state = "waiting for spawn";
                 yield return $"{plr.playerName} [{key}] - {state}";
             }
@@ -408,34 +542,65 @@ namespace CasPrepared
 
         private sealed class PlayersSaveProvider : ICustomSaveProvider
         {
-            public int GetVersion() => 1;
+            // 1: { players: { key: "used" | "expired" } }
+            // 2: { startLayer, quickstart, players: { key: { state, layer, quick } } }
+            public int GetVersion() => 2;
 
             public JToken Capture()
             {
                 if (Net.IsRunning && !Net.IsServer) return null;
                 var players = new JObject();
                 foreach (var pair in Records)
-                    players[pair.Key] = pair.Value == RecordState.Used ? P.StateUsed : P.StateExpired;
+                    players[pair.Key] = new JObject
+                    {
+                        ["state"] = pair.Value.State == RecordState.Used ? P.StateUsed : P.StateExpired,
+                        ["layer"] = pair.Value.Layer,
+                        ["quick"] = pair.Value.Quickstart
+                    };
                 // A window still open at save time counts as spent: reloading must not grant a fresh one.
-                foreach (var key in PendingByKey.Keys)
-                    if (players[key] == null) players[key] = P.StateExpired;
-                return new JObject { ["players"] = players };
+                foreach (var pair in PendingByKey)
+                    players[pair.Key] = new JObject { ["state"] = P.StateExpired, ["layer"] = pair.Value.Layer };
+                return new JObject
+                {
+                    ["startLayer"] = _startLayer,
+                    ["quickstart"] = _quickstart,
+                    ["players"] = players
+                };
             }
 
             public void Restore(JToken payload, int version, SaveRestoreContext context)
             {
                 if (Net.IsRunning && !Net.IsServer) return;
+                if (!(payload is JObject root)) return;
                 // Merge, never clear: Together also force-loads per-player checkpoint saves mid-run,
                 // which must not wipe the campaign records. Clearing happens in OnNewWorld().
-                if (!(payload?["players"] is JObject players)) return;
+                _campaignKnown = true;
+                _startLayer = root.Value<int?>("startLayer") ?? 0; // 1.1 saves: campaigns started on the first layer
+                _quickstart = root.Value<bool?>("quickstart") ?? false;
+                if (!(root["players"] is JObject players)) return;
                 foreach (var prop in players.Properties())
                 {
-                    var state = prop.Value.Value<string>() == P.StateUsed ? RecordState.Used : RecordState.Expired;
-                    if (!Records.TryGetValue(prop.Name, out var existing) || existing != RecordState.Used)
-                        Records[prop.Name] = state;
+                    var record = ReadRecord(prop.Value);
+                    if (record == null) continue;
+                    if (!Records.TryGetValue(prop.Name, out var existing) || existing.Layer < record.Layer ||
+                        (existing.Layer == record.Layer && existing.State != RecordState.Used))
+                        Records[prop.Name] = record;
                     PendingByKey.Remove(prop.Name);
                 }
-                Plugin.Logger.LogInfo($"Restored loadout records for {Records.Count} player(s).");
+                Plugin.Logger.LogInfo($"Restored loadout records for {Records.Count} player(s), campaign start layer {_startLayer + 1}.");
+            }
+
+            private static Record ReadRecord(JToken token)
+            {
+                if (token.Type == JTokenType.String) // version 1
+                    return new Record { State = token.Value<string>() == P.StateUsed ? RecordState.Used : RecordState.Expired, Layer = _startLayer };
+                if (!(token is JObject obj)) return null;
+                return new Record
+                {
+                    State = obj.Value<string>("state") == P.StateUsed ? RecordState.Used : RecordState.Expired,
+                    Layer = obj.Value<int?>("layer") ?? _startLayer,
+                    Quickstart = obj.Value<bool?>("quick") ?? false
+                };
             }
         }
     }

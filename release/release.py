@@ -89,7 +89,7 @@ def build(pkg):
         cmd.append("-p:DeployToGame=false")
     run(cmd)
     out = os.path.join(ROOT, pkg["project"], "bin", "Release", "net48")
-    files = [os.path.join(out, pkg["assembly"] + ext) for ext in (".dll", ".pdb")]
+    files = [os.path.join(out, pkg["assembly"] + ".dll")]  # no .pdb: players do not need it
     for f in files:
         if not os.path.exists(f):
             fail("build output missing: " + f)

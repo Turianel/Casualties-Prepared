@@ -15,10 +15,7 @@ namespace CasPrepared
     /// </summary>
     internal static class RulesPanelRow
     {
-        private const string RuleName = "CasPrepared: Loadout menu";
         private const string TooltipKey = "casprep_rule_enabled";
-        private const string Tooltip =
-            "Enables the loadout menu on spawn. Budget, range and other settings: 'casprep' console command (casprep help).";
 
         private static bool IsHostMachine => !Net.IsRunning || Net.IsServer;
         // locked mid-campaign without sv_cheats, like the console setters
@@ -38,8 +35,30 @@ namespace CasPrepared
             return _label;
         }
 
-        /// <summary>Draws the whole row (its own horizontal group) at the current layout position.</summary>
+        /// <summary>Draws our rows (each its own horizontal group) at the current layout position.</summary>
         internal static void Draw(float panelWidth)
+        {
+            string remote = !LoadoutClient.HasStatus ? "?" : LoadoutClient.IsDisabled ? Text.RuleOff : Text.RuleOn;
+            ToggleRow(panelWidth, Text.RuleMenu, TooltipKey, Text.RuleMenuTip, ModConfig.Enabled.Value, v => ModConfig.Enabled.Value = v, remote);
+
+            // Starter Kits choice: only on a host that has Starter Kits too
+            if (!IsHostMachine || !Interop.LoadoutInterop.StarterKitsInstalled) return;
+            ToggleRow(panelWidth, Text.RuleSkItems, SkItemsKey, Text.RuleSkItemsTip,
+                ModConfig.ItemProvider.Value == ItemProviderChoice.StarterKits,
+                v => ModConfig.ItemProvider.Value = v ? ItemProviderChoice.StarterKits : ItemProviderChoice.CasPrepared, null);
+            ToggleRow(panelWidth, Text.RuleSkPhysical, SkPhysicalKey, Text.RuleSkPhysicalTip,
+                ModConfig.AllowStarterKitsPhysical.Value, v => ModConfig.AllowStarterKitsPhysical.Value = v, null);
+        }
+
+        private const string SkItemsKey = "casprep_rule_skitems";
+        private const string SkPhysicalKey = "casprep_rule_skphysical";
+
+        /// <summary>
+        /// "Name [x] on/off" for the host (editable unless locked), "Name: value" otherwise.
+        /// <paramref name="remoteValue"/> is shown on clients; null = use the local value.
+        /// </summary>
+        private static void ToggleRow(float panelWidth, string name, string tooltipKey, string tooltip,
+            bool current, Action<bool> set, string remoteValue)
         {
             var style = LabelStyle();
             GUILayout.Space(4f);
@@ -47,31 +66,28 @@ namespace CasPrepared
             bool hover;
             if (CanEdit)
             {
-                GUILayout.Label(RuleName, style, GUILayout.ExpandWidth(false));
+                GUILayout.Label(name, style, GUILayout.ExpandWidth(false));
                 hover = UIBullshit.CheckCursorOverlap(GUIUtility.GUIToScreenRect(GUILayoutUtility.GetLastRect()));
-
-                bool current = ModConfig.Enabled.Value;
                 bool next = GUILayout.Toggle(current, "", GUILayout.ExpandWidth(false));
                 hover |= UIBullshit.CheckCursorOverlap(GUIUtility.GUIToScreenRect(GUILayoutUtility.GetLastRect()));
-                GUILayout.Label(next ? "on" : "off", style, GUILayout.ExpandWidth(false),
+                GUILayout.Label(next ? Text.RuleOn : Text.RuleOff, style, GUILayout.ExpandWidth(false),
                     GUILayout.Width(Mathf.Max(40f, panelWidth * 0.1f)));
                 if (next != current)
                 {
-                    ModConfig.Enabled.Value = next;
+                    set(next);
                     try { CasualtiesTogetherUtils.Util.PlayUISound(PlayerCamera.UISoundType.MiniClick); } catch { /* cosmetic */ }
                 }
             }
             else
             {
-                string value = IsHostMachine ? (ModConfig.Enabled.Value ? "on" : "off")
-                    : !LoadoutClient.HasStatus ? "?" : LoadoutClient.IsDisabled ? "off" : "on";
-                GUILayout.Label($"{RuleName}: {value}", style, GUILayout.ExpandWidth(false));
+                string value = IsHostMachine || remoteValue == null ? (current ? Text.RuleOn : Text.RuleOff) : remoteValue;
+                GUILayout.Label($"{name}: {value}", style, GUILayout.ExpandWidth(false));
                 hover = UIBullshit.CheckCursorOverlap(GUIUtility.GUIToScreenRect(GUILayoutUtility.GetLastRect()));
             }
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
 
-            if (hover) UIBullshit._GUI_SetTooltip(TooltipKey, Tooltip);
+            if (hover) UIBullshit._GUI_SetTooltip(tooltipKey, tooltip);
         }
     }
 

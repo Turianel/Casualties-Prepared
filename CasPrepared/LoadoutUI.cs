@@ -20,7 +20,7 @@ namespace CasPrepared
 
         public static bool IsOpen { get; private set; }
         /// <summary>A text field of the loadout window (search or preset name) has keyboard focus.</summary>
-        public static bool IsSearchFocused => _searchFocused || PresetPanel.NameFocused;
+        public static bool IsSearchFocused => _searchFocused || PresetPanel.NameFocused || RuleEditor.PriceFocused || RulesLibrary.NameFocused;
         private static bool _searchFocused;
         private static int _prunedVersion = -1;
 
@@ -48,7 +48,7 @@ namespace CasPrepared
                 if (IsSearchFocused) return true;
                 var mouse = Input.mousePosition;
                 var point = new Vector2(mouse.x, Screen.height - mouse.y);
-                return _window.Contains(point) || PresetPanel.ContainsMouse(point);
+                return _window.Contains(point) || PresetPanel.ContainsMouse(point) || RulesLibrary.ContainsMouse(point);
             }
         }
 
@@ -59,9 +59,17 @@ namespace CasPrepared
             _filterKey = null; // rebuild filter (catalog may have loaded since)
         }
 
+        /// <summary>Opens the window straight into the item list editor (sandbox, or no purchase available).</summary>
+        public static void OpenEditor()
+        {
+            Open();
+            if (!RuleEditor.Active) RuleEditor.Toggle();
+        }
+
         public static void Close()
         {
             IsOpen = false;
+            RuleEditor.Close();
             _searchFocused = false;
             _hovered = _hoveredNext = null;
         }
@@ -113,6 +121,7 @@ namespace CasPrepared
                 _window = GUI.Window(WindowId, _window, DrawWindow, GUIContent.none, PixelSkin.Window);
                 _window = ClampToScreen(_window);
                 PresetPanel.Draw(_window);
+                RulesLibrary.Draw(_window);
             }
             finally
             {
@@ -123,7 +132,7 @@ namespace CasPrepared
         private static void PlaceWindow()
         {
             float u = PixelSkin.Unit;
-            float w = Mathf.Min(48f * u, Screen.width - 2f * u);
+            float w = Mathf.Min(55f * u, Screen.width - 2f * u);
             float h = Mathf.Min(37f * u, Screen.height - 2f * u);
             if (!_placed || !Mathf.Approximately(_window.width, w) || !Mathf.Approximately(_window.height, h))
             {
@@ -164,11 +173,13 @@ namespace CasPrepared
             GUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
             DrawCatalog(u, mult);
             GUILayout.Space(u * 0.4f);
-            DrawSelection(u, mult, count);
+            if (RuleEditor.Active) RuleEditor.DrawPanel(u, RightPanelWidth(u));
+            else DrawSelection(u, mult, count);
             GUILayout.EndHorizontal();
 
             DrawDescription(u);
-            DrawFooter(u, budget, cost, count, overBudget);
+            if (RuleEditor.Active) RuleEditor.DrawFooter(u);
+            else DrawFooter(u, budget, cost, count, overBudget);
 
             GUILayout.EndVertical();
 
@@ -176,13 +187,38 @@ namespace CasPrepared
             GUI.DragWindow(new Rect(0, 0, 10000, u * 2.2f));
         }
 
+        /// <summary>Inner width of the window (between its frame paddings).</summary>
+        private static float InnerWidth => _window.width - PixelSkin.Window.padding.horizontal;
+
+        /// <summary>Width left for the right panel next to the catalog (panel margins and the gap included).</summary>
+        private static float RightPanelWidth(float u) =>
+            Mathf.Max(u * 6f, InnerWidth - _window.width * 0.56f - u * 0.4f - PixelSkin.Panel.margin.horizontal * 2f - 2f);
+
         private static void DrawTitleBar(float u)
         {
+            bool edit = RuleEditor.CanEdit;
+            // buttons on the right: [EDIT] [PRESETS] [X] with their gaps
+            float buttons = (edit ? u * 6f + u * 0.3f : 0f) + u * 6.5f + u * 0.3f + u * 1.6f + 6f * 4f;
+            float free = Mathf.Max(u * 4f, InnerWidth - buttons);
+
             GUILayout.BeginHorizontal(GUILayout.Height(u * 1.8f));
-            GUILayout.Label("SUPPLY DROP", PixelSkin.Title, GUILayout.ExpandHeight(true));
-            GUILayout.Label($"[{ModConfig.MenuKey.Value}] toggle menu", PixelSkin.Muted, GUILayout.ExpandHeight(true));
+            free -= PixelSkin.FitLabel(RuleEditor.Active ? Text.TitleItemList : Text.TitleSupplyDrop, PixelSkin.Title, free, GUILayout.ExpandHeight(true));
+            if (!RuleEditor.Active && LoadoutClient.IsRepeat && free > u)
+                free -= PixelSkin.FitLabel(Text.TagRepeat, PixelSkin.Accent, free, GUILayout.ExpandHeight(true));
+            if (free > u) PixelSkin.FitLabel(Text.F(Text.ToggleHint, ModConfig.MenuKey.Value), PixelSkin.Muted, free, GUILayout.ExpandHeight(true));
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button(PresetPanel.IsOpen ? "PRESETS <" : "PRESETS >", PresetPanel.IsOpen ? PixelSkin.TabActive : PixelSkin.SmallButton,
+            if (edit)
+            {
+                if (PixelSkin.FitButton(RuleEditor.Active ? Text.EditClose : Text.EditOpen, RuleEditor.Active ? PixelSkin.TabActive : PixelSkin.SmallButton,
+                        GUILayout.Width(u * 6f), GUILayout.Height(u * 1.6f)))
+                {
+                    RuleEditor.Toggle();
+                    _filterKey = null;
+                    _catalogScroll = Vector2.zero;
+                }
+                GUILayout.Space(u * 0.3f);
+            }
+            if (PixelSkin.FitButton(PresetPanel.IsOpen ? Text.PresetsClose : Text.PresetsOpen, PresetPanel.IsOpen ? PixelSkin.TabActive : PixelSkin.SmallButton,
                     GUILayout.Width(u * 6.5f), GUILayout.Height(u * 1.6f)))
                 PresetPanel.Toggle();
             GUILayout.Space(u * 0.3f);
@@ -194,13 +230,13 @@ namespace CasPrepared
         {
             GUILayout.BeginHorizontal(PixelSkin.Inset, GUILayout.Height(u * 1.7f));
 
-            GUILayout.Label("PRICES", PixelSkin.Muted);
+            GUILayout.Label(Text.Prices, PixelSkin.Muted);
             GUILayout.Label("x" + mult.ToString("0.##", CultureInfo.InvariantCulture),
                 Mathf.Approximately(mult, 1f) ? PixelSkin.Label : PixelSkin.Accent);
             GUILayout.Space(u);
 
 #if !STANDALONE // standalone has no time limit
-            GUILayout.Label("TIME", PixelSkin.Muted);
+            GUILayout.Label(Text.Time, PixelSkin.Muted);
             if (LoadoutClient.HasTimeLimit)
             {
                 var secs = LoadoutClient.RemainingSeconds;
@@ -210,18 +246,18 @@ namespace CasPrepared
             }
             else
             {
-                GUILayout.Label("NO LIMIT", PixelSkin.Label);
+                GUILayout.Label(Text.NoLimit, PixelSkin.Label);
             }
             GUILayout.Space(u);
 #endif
 
             float frac = RangeFraction;
-            GUILayout.Label("RANGE", PixelSkin.Muted);
+            GUILayout.Label(Text.Range, PixelSkin.Muted);
             GUILayout.Label($"{LoadoutClient.Distance:0.0}/{LoadoutClient.MaxDistance:0}",
                 frac > 0.85f ? PixelSkin.Danger : frac > RangeWarnFraction ? PixelSkin.Warning : PixelSkin.Label);
 
-            GUILayout.FlexibleSpace();
-            if (frac > RangeWarnFraction) GUILayout.Label(RangeWarning, PixelSkin.Danger);
+            if (frac > RangeWarnFraction) PixelSkin.FitLabel(Text.RangeWarning, PixelSkin.Danger, GUILayout.ExpandWidth(true));
+            else GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
         }
 
@@ -229,7 +265,6 @@ namespace CasPrepared
 
         private const float RangeWarnFraction = 0.5f;
         private const float RangeRearmFraction = 0.4f;
-        private const string RangeWarning = "STAY NEAR YOUR SPAWN";
         private static bool _rangeWarned;
 
         private static float RangeFraction
@@ -258,7 +293,7 @@ namespace CasPrepared
             {
                 _rangeWarned = true;
                 if (!IsOpen && PlayerCamera.main != null)
-                    PlayerCamera.main.DoAlert($"Stay near your spawn: the loadout menu closes {LoadoutClient.MaxDistance:0} tiles away.");
+                    PlayerCamera.main.DoAlert(Text.F(Text.RangeAlert, LoadoutClient.MaxDistance.ToString("0", System.Globalization.CultureInfo.InvariantCulture)));
             }
         }
 
@@ -269,7 +304,7 @@ namespace CasPrepared
             GUILayout.BeginVertical(PixelSkin.Panel, GUILayout.Width(_window.width * 0.56f), GUILayout.ExpandHeight(true));
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("SEARCH", PixelSkin.Muted, GUILayout.Height(u * 1.6f));
+            PixelSkin.FitLabel(Text.Search, PixelSkin.Muted, _window.width * 0.2f, GUILayout.Height(u * 1.6f));
             GUI.SetNextControlName(SearchControl);
             _search = GUILayout.TextField(_search ?? string.Empty, 40, PixelSkin.Field, GUILayout.Height(u * 1.6f), GUILayout.ExpandWidth(true));
             if (GUILayout.Button("X", PixelSkin.SmallButton, GUILayout.Width(u * 1.6f), GUILayout.Height(u * 1.6f)))
@@ -286,7 +321,9 @@ namespace CasPrepared
             _catalogScroll = GUILayout.BeginScrollView(_catalogScroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             if (_filtered.Count == 0)
             {
-                GUILayout.Label(LoadoutCatalog.Entries.Count == 0 ? "Item list is still loading..." : "No items found.", PixelSkin.Muted);
+                GUILayout.Label(!LoadoutCatalog.IsLoaded ? Text.Loading
+                    : !RuleEditor.Active && LoadoutCatalog.Entries.Count == 0 ? Text.NothingToChoose
+                    : Text.NoItemsFound, RuleEditor.Wrap(PixelSkin.Muted));
             }
             else
             {
@@ -296,19 +333,21 @@ namespace CasPrepared
                     var row = new Rect(area.x, area.y + i * rowH, area.width, rowH - 1f);
                     // only rows in view (the list can hold a few hundred items)
                     if (row.yMax < _catalogScroll.y || row.y > _catalogScroll.y + _catalogViewHeight) continue;
-                    DrawCatalogRow(row, _filtered[i], mult, u);
+                    if (row.Contains(Event.current.mousePosition)) _hoveredNext = _filtered[i];
+                    if (RuleEditor.Active) RuleEditor.DrawCatalogRow(row, _filtered[i], mult, u);
+                    else DrawCatalogRow(row, _filtered[i], mult, u);
                 }
             }
             GUILayout.EndScrollView();
             if (Event.current.type == EventType.Repaint) _catalogViewHeight = GUILayoutUtility.GetLastRect().height;
 
-            GUILayout.Label("click: +1   shift+click: +5", PixelSkin.Small);
+            GUILayout.Label(RuleEditor.Active ? Text.EditHint : Text.BuyHint, PixelSkin.Small);
             GUILayout.EndVertical();
         }
 
         private static void DrawGroupTabs(float u)
         {
-            var groups = LoadoutCatalog.Groups;
+            var groups = RuleEditor.Active ? RuleEditor.Groups.ToList() : LoadoutCatalog.Groups.ToList();
             if (groups.Count == 0) return;
             var labels = new List<string> { AllGroup };
             labels.AddRange(groups);
@@ -327,7 +366,7 @@ namespace CasPrepared
                         continue;
                     }
                     bool active = labels[i] == _group;
-                    if (GUILayout.Button(labels[i], active ? PixelSkin.TabActive : PixelSkin.Tab, GUILayout.Height(u * 1.3f)) && !active)
+                    if (PixelSkin.FitButton(GroupLabel(labels[i]), active ? PixelSkin.TabActive : PixelSkin.Tab, GUILayout.Height(u * 1.3f)) && !active)
                     {
                         _group = labels[i];
                         _catalogScroll = Vector2.zero;
@@ -336,6 +375,10 @@ namespace CasPrepared
                 GUILayout.EndHorizontal();
             }
         }
+
+        /// <summary>Translated tab caption (group ids stay English).</summary>
+        private static string GroupLabel(string group) =>
+            group == AllGroup ? Text.GroupAll : group == RuleEditor.NotSoldGroup ? Text.GroupNotSold : Text.Group(group);
 
         private static void DrawCatalogRow(Rect row, CatalogEntry entry, float mult, float u)
         {
@@ -362,12 +405,14 @@ namespace CasPrepared
         {
             GUILayout.BeginVertical(PixelSkin.Panel, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             GUILayout.BeginHorizontal();
-            GUILayout.Label("SELECTED", PixelSkin.Muted, GUILayout.Height(u * 1.6f));
-            GUILayout.Label(count + " / " + LoadoutCatalog.MaxTotalItems, PixelSkin.Label, GUILayout.Height(u * 1.6f));
+            string counter = count + " / " + LoadoutCatalog.MaxTotalItems;
+            float headerFree = RightPanelWidth(u) - PixelSkin.Panel.padding.horizontal - u * 4.5f - PixelSkin.TextWidth(PixelSkin.Label, counter) - 16f;
+            PixelSkin.FitLabel(Text.SelectedHeader, PixelSkin.Muted, headerFree, GUILayout.Height(u * 1.6f));
+            GUILayout.Label(counter, PixelSkin.Label, GUILayout.Height(u * 1.6f));
             GUILayout.FlexibleSpace();
             var prev = GUI.enabled;
             GUI.enabled = prev && Selected.Count > 0;
-            if (GUILayout.Button("CLEAR", PixelSkin.SmallButton, GUILayout.Width(u * 4.5f), GUILayout.Height(u * 1.6f))) Selected.Clear();
+            if (PixelSkin.FitButton(Text.Clear, PixelSkin.SmallButton, GUILayout.Width(u * 4.5f), GUILayout.Height(u * 1.6f))) Selected.Clear();
             GUI.enabled = prev;
             GUILayout.EndHorizontal();
 
@@ -375,8 +420,8 @@ namespace CasPrepared
             _selectedScroll = GUILayout.BeginScrollView(_selectedScroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
             if (Selected.Count == 0)
             {
-                GUILayout.Label("Nothing selected yet.", PixelSkin.Muted);
-                GUILayout.Label("Pick items on the left. They arrive in a supply crate at your feet.", PixelSkin.Small);
+                GUILayout.Label(Text.NothingSelected, PixelSkin.Muted);
+                GUILayout.Label(Text.PickHint, RuleEditor.Wrap(PixelSkin.Small));
             }
             else
             {
@@ -451,13 +496,13 @@ namespace CasPrepared
 
             GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
             GUILayout.BeginHorizontal();
-            GUILayout.Label("BUDGET", PixelSkin.Muted);
+            GUILayout.Label(Text.Budget, PixelSkin.Muted);
             GUILayout.Label(budget.ToString(), PixelSkin.Label);
             GUILayout.Space(u);
-            GUILayout.Label("COST", PixelSkin.Muted);
+            GUILayout.Label(Text.Cost, PixelSkin.Muted);
             GUILayout.Label(cost.ToString(), overBudget ? PixelSkin.Danger : PixelSkin.Label);
             GUILayout.Space(u);
-            GUILayout.Label(overBudget ? "OVER BUDGET" : "LEFT", overBudget ? PixelSkin.Danger : PixelSkin.Muted);
+            GUILayout.Label(overBudget ? Text.OverBudget : Text.Left, overBudget ? PixelSkin.Danger : PixelSkin.Muted);
             if (!overBudget) GUILayout.Label((budget - cost).ToString(), PixelSkin.Success);
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
@@ -470,7 +515,7 @@ namespace CasPrepared
             bool canSpawn = LoadoutClient.IsAvailable && !LoadoutClient.BuyInFlight && count > 0 && !overBudget;
             var prev = GUI.enabled;
             GUI.enabled = prev && canSpawn;
-            if (GUILayout.Button(LoadoutClient.BuyInFlight ? "SPAWNING..." : "SPAWN", PixelSkin.BigButton,
+            if (PixelSkin.FitButton(LoadoutClient.BuyInFlight ? Text.Spawning : Text.Spawn, PixelSkin.BigButton,
                     GUILayout.Width(u * 8f), GUILayout.ExpandHeight(true)))
             {
                 _message = null;
@@ -506,7 +551,7 @@ namespace CasPrepared
         }
 
         /// <summary>Whole numbers for normal items, decimals for loose rounds (line total is rounded up once).</summary>
-        private static string UnitPrice(CatalogEntry entry, float mult)
+        internal static string UnitPrice(CatalogEntry entry, float mult)
         {
             var unit = entry.BaseValue * Mathf.Max(0f, mult);
             return Mathf.Approximately(unit, Mathf.Round(unit))
@@ -524,12 +569,14 @@ namespace CasPrepared
                 foreach (var id in Selected.Keys.ToList())
                     if (!LoadoutCatalog.TryGet(id, out _)) Selected.Remove(id);
             }
-            var key = _group + "\n" + _search + "\n" + entries.Count + "\n" + LoadoutCatalog.Version;
+            bool edit = RuleEditor.Active;
+            var key = _group + "\n" + _search + "\n" + entries.Count + "\n" + LoadoutCatalog.Version + "\n" +
+                      (edit ? "edit:" + RuleEditor.ListStamp : "buy");
             if (_filterKey == key) return;
             _filterKey = key;
             var query = (_search ?? string.Empty).Trim();
-            _filtered = LoadoutCatalog.Entries
-                .Where(e => _group == AllGroup || e.Group == _group)
+            var source = edit ? RuleEditor.EntriesOf(_group, AllGroup) : LoadoutCatalog.Entries.Where(e => _group == AllGroup || e.Group == _group);
+            _filtered = source
                 .Where(e => query.Length == 0 ||
                             e.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||
                             e.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0 ||

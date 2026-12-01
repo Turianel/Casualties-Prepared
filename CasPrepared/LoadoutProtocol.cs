@@ -5,8 +5,9 @@ namespace CasPrepared
         // client -> host request channels (CUCoreLib MultiplayerApi envelope).
         // The protocol version is part of the channel name: CUCoreLib ignores requests on unknown channels,
         // so a host and a client on different protocol versions see each other as "no mod" (no answer).
-        // Bump it whenever host and client must agree (1.1: item rules change what a purchase may contain).
-        public const string Version = "v2";
+        // Bump it whenever host and client must agree (1.1: item rules change what a purchase may contain;
+        // 1.2: "hide everything" rules, repeat purchases every N layers).
+        public const string Version = "v3";
         public const string StatusChannel = "casprepared." + Version + ".status";
         public const string BuyChannel = "casprepared." + Version + ".buy";
         public const string GiveChannel = "casprepared." + Version + ".give"; // cheat: grant another loadout window
@@ -36,5 +37,15 @@ namespace CasPrepared
         // item rules sync (1.1): the client sends the hash it has, the host sends the rules when it differs
         public const string KeyRulesHash = "rulesHash";
         public const string KeyRules = "rules";
+        // Starter Kits interop (1.2): host's rule, mirrored by Interop.LoadoutInterop on clients
+        public const string KeyProvider = "provider";
+        public const string KeySkPhysical = "skPhysical";
+        // 1.2: layers. "repeat" = this window is a repeat purchase (every N layers, own budget),
+        // "layer" / "nextLayer" are shown to players as 1-based layer numbers.
+        public const string KeyRepeat = "repeat";
+        public const string KeyLayer = "layer";
+        public const string KeyNextLayer = "nextLayer";
+        // reason value: the loadout was a random Quickstart crate
+        public const string ReasonQuickstart = "quickstart";
     }
 }

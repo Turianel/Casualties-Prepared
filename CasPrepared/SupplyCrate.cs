@@ -169,7 +169,7 @@ namespace CasPrepared
         {
             if (!SupplyCrate.IsCrate(item)) return true;
             if (PlayerCamera.main != null && PlayerCamera.main.body == __instance)
-                PlayerCamera.main.DoAlert("The supply crate is far too heavy to lift.");
+                PlayerCamera.main.DoAlert(Text.CrateTooHeavy);
             return false;
         }
     }

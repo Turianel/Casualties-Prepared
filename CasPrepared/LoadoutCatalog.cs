@@ -19,6 +19,12 @@ namespace CasPrepared
         public float VanillaValue;
         /// <summary>Added by the host (not sold by traders).</summary>
         public bool Extra;
+        /// <summary>Hidden by the rules: only listed in the edit view.</summary>
+        public bool Hidden;
+        /// <summary>Has a custom price in the rules.</summary>
+        public bool CustomPrice;
+        /// <summary>Not on the list at all (rule editor: game items traders do not sell).</summary>
+        public bool NotListed;
 
         private bool _iconResolved;
         private Sprite _icon;
@@ -59,6 +65,10 @@ namespace CasPrepared
         private static List<CatalogEntry> _entries;
         private static List<string> _groups;
         private static Dictionary<string, CatalogEntry> _byId;
+        // every listed item, hidden ones included (edit view)
+        private static List<CatalogEntry> _all;
+        private static List<string> _allGroups;
+        private static Dictionary<string, CatalogEntry> _allById;
         private static ItemRules _builtRules;
         private static int _builtRevision = -1;
 
@@ -85,6 +95,33 @@ namespace CasPrepared
                 EnsureBuilt();
                 return _groups ?? (IReadOnlyList<string>)Array.Empty<string>();
             }
+        }
+
+        /// <summary>Every listed item including hidden ones (rule editor).</summary>
+        public static IReadOnlyList<CatalogEntry> AllEntries
+        {
+            get
+            {
+                EnsureBuilt();
+                return _all ?? (IReadOnlyList<CatalogEntry>)Array.Empty<CatalogEntry>();
+            }
+        }
+
+        public static IReadOnlyList<string> AllGroups
+        {
+            get
+            {
+                EnsureBuilt();
+                return _allGroups ?? (IReadOnlyList<string>)Array.Empty<string>();
+            }
+        }
+
+        /// <summary>Lookup among every listed item, hidden ones included.</summary>
+        public static bool TryGetAny(string id, out CatalogEntry entry)
+        {
+            EnsureBuilt();
+            entry = null;
+            return id != null && _allById != null && _allById.TryGetValue(id, out entry);
         }
 
         public static bool TryGet(string id, out CatalogEntry entry)
@@ -202,12 +239,14 @@ namespace CasPrepared
             var list = new List<CatalogEntry>();
             foreach (var b in _base)
             {
-                if (rules.IsBanned(b.Id)) continue;
-                list.Add(rules.TryGetPrice(b.Id, out var custom) ? Copy(b, custom) : b);
+                var e = Copy(b, rules.TryGetPrice(b.Id, out var custom) ? custom : b.VanillaValue);
+                e.CustomPrice = rules.TryGetPrice(b.Id, out _);
+                e.Hidden = rules.IsHidden(b.Id);
+                list.Add(e);
             }
             foreach (var id in rules.Added)
             {
-                if (rules.IsBanned(id) || _baseById.ContainsKey(id) || !IsGameItem(id)) continue;
+                if (_baseById.ContainsKey(id) || !IsGameItem(id)) continue;
                 float vanilla = TraderValueOf(id);
                 // an extra item needs a price: the custom one, else the trader value
                 bool hasCustom = rules.TryGetPrice(id, out var custom);
@@ -216,18 +255,26 @@ namespace CasPrepared
                 var entry = NewEntry(id, Item.GlobalItems[id], price);
                 entry.VanillaValue = vanilla;
                 entry.Extra = true;
+                entry.CustomPrice = hasCustom;
+                entry.Hidden = rules.IsHidden(id);
                 list.Add(entry);
             }
 
             list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
-            _entries = list;
-            _byId = list.ToDictionary(e => e.Id, e => e);
-            _groups = list.Select(e => e.Group).Distinct()
+            _all = list;
+            _allById = list.ToDictionary(e => e.Id, e => e);
+            _allGroups = OrderGroups(list);
+            _entries = list.Where(e => !e.Hidden).ToList();
+            _byId = _entries.ToDictionary(e => e.Id, e => e);
+            _groups = OrderGroups(_entries);
+            Version++;
+        }
+
+        private static List<string> OrderGroups(IEnumerable<CatalogEntry> list) =>
+            list.Select(e => e.Group).Distinct()
                 .OrderBy(g => Array.IndexOf(GroupOrder, g) is var i && i >= 0 ? i : GroupOrder.Length)
                 .ThenBy(g => g, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            Version++;
-        }
 
         private static CatalogEntry Copy(CatalogEntry b, float price) => new CatalogEntry
         {

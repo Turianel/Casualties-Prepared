@@ -9,7 +9,7 @@
     <AssemblyName>CasPreparedStandalone</AssemblyName>
     <RootNamespace>CasPrepared</RootNamespace>
     <Product>CasPrepared Standalone - single-player spawn loadouts</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <DefineConstants>$(DefineConstants);STANDALONE</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
@@ -34,17 +34,25 @@
 
     <!-- Shared with the multiplayer build -->
     <Compile Include="..\CasPrepared\CampaignPatches.cs" Link="Shared\CampaignPatches.cs" />
+    <Compile Include="..\CasPrepared\ItemCondition.cs" Link="Shared\ItemCondition.cs" />
     <Compile Include="..\CasPrepared\ItemRules.cs" Link="Shared\ItemRules.cs" />
     <Compile Include="..\CasPrepared\LoadoutCatalog.cs" Link="Shared\LoadoutCatalog.cs" />
     <Compile Include="..\CasPrepared\LoadoutCommands.cs" Link="Shared\LoadoutCommands.cs" />
+    <Compile Include="..\CasPrepared\LoadoutInterop.cs" Link="Shared\LoadoutInterop.cs" />
     <Compile Include="..\CasPrepared\LoadoutOrder.cs" Link="Shared\LoadoutOrder.cs" />
     <Compile Include="..\CasPrepared\LoadoutUI.cs" Link="Shared\LoadoutUI.cs" />
     <Compile Include="..\CasPrepared\ModConfig.cs" Link="Shared\ModConfig.cs" />
+    <Compile Include="..\CasPrepared\ModRunner.cs" Link="Shared\ModRunner.cs" />
     <Compile Include="..\CasPrepared\PixelIcons.cs" Link="Shared\PixelIcons.cs" />
     <Compile Include="..\CasPrepared\PixelSkin.cs" Link="Shared\PixelSkin.cs" />
     <Compile Include="..\CasPrepared\PresetPanel.cs" Link="Shared\PresetPanel.cs" />
     <Compile Include="..\CasPrepared\PresetStore.cs" Link="Shared\PresetStore.cs" />
+    <Compile Include="..\CasPrepared\RuleEditor.cs" Link="Shared\RuleEditor.cs" />
+    <Compile Include="..\CasPrepared\RulesLibrary.cs" Link="Shared\RulesLibrary.cs" />
+    <Compile Include="..\CasPrepared\SettingsMenu.cs" Link="Shared\SettingsMenu.cs" />
     <Compile Include="..\CasPrepared\SupplyCrate.cs" Link="Shared\SupplyCrate.cs" />
+    <Compile Include="..\CasPrepared\Text.cs" Link="Shared\Text.cs" />
+    <Compile Include="..\CasPrepared\Updater.cs" Link="Shared\Updater.cs" />
 
     <!-- Same resource name as the multiplayer build: CasPrepared.images.supplycrate.png -->
     <EmbeddedResource Include="..\CasPrepared\images\**\*.png" Link="images\%(RecursiveDir)%(Filename)%(Extension)" />
@@ -57,6 +65,8 @@
     <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.2" PrivateAssets="all" />
     <PackageReference Include="UnityEngine.Modules" Version="2022.3.62" IncludeAssets="compile" />
     <!-- The game ships a stripped Newtonsoft.Json: compile against it so missing members fail the build, not the game. -->
+    <!-- unpacking downloaded updates (the game ships System.IO.Compression) -->
+    <Reference Include="System.IO.Compression" />
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(GameAssembliesDir)/Newtonsoft.Json.dll</HintPath>
       <Private>false</Private>
@@ -97,4 +107,14 @@
     <MakeDir Directories="$(StandalonePluginDir)" />
     <Copy SourceFiles="$(OutDir)$(AssemblyName).dll;$(OutDir)$(AssemblyName).pdb" DestinationFolder="$(StandalonePluginDir)" />
   </Target>
+  <!-- In-game updater: the preloader patcher is built first and embedded; written to BepInEx/patchers on update. -->
+  <ItemGroup>
+    <ProjectReference Include="..\CasPrepared.Updater\CasPrepared.Updater.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <EmbeddedResource Include="..\CasPrepared.Updater\bin\$(Configuration)\net48\CasPrepared.Updater.dll" LogicalName="CasPrepared.Updater.dll" Link="CasPrepared.Updater.dll" />
+  </ItemGroup>
+
+  <!-- Translations (CUCoreLib finds "<language>.json" resources). EN.template.json is the key list for translators. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Locales\*.json" Exclude="..\Locales\EN.template.json" LogicalName="CasPrepared.Locales.%(Filename)%(Extension)" Link="Locales\%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

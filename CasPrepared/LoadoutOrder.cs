@@ -19,6 +19,10 @@ namespace CasPrepared
         /// Returns null on success (order, cost and total filled) or an error message.
         /// </summary>
         public static string Build(IEnumerable<KeyValuePair<string, int>> items, out List<Line> order, out long cost, out int total)
+            => Build(items, ModConfig.Budget.Value, out order, out cost, out total);
+
+        /// <summary>Same check against another budget (repeat purchases have their own).</summary>
+        public static string Build(IEnumerable<KeyValuePair<string, int>> items, int budget, out List<Line> order, out long cost, out int total)
         {
             order = new List<Line>();
             cost = 0;
@@ -39,12 +43,72 @@ namespace CasPrepared
             }
             if (order.Count == 0) return "Nothing selected.";
             if (total > LoadoutCatalog.MaxTotalItems) return $"Too many items (max {LoadoutCatalog.MaxTotalItems}).";
-            if (cost > ModConfig.Budget.Value) return $"Loadout costs {cost}, budget is {ModConfig.Budget.Value}.";
+            if (cost > budget) return $"Loadout costs {cost}, budget is {budget}.";
             return null;
         }
 
+        /// <summary>
+        /// Random loadout worth up to <paramref name="budget"/> from the current list (Quickstart).
+        /// Picks affordable items one by one, preferring items not picked yet, at most MaxRandomPerItem of each.
+        /// Free items are skipped (they would fill the crate).
+        /// </summary>
+        public static List<Line> Random(int budget, out long cost)
+        {
+            var mult = ModConfig.PriceMultiplier.Value;
+            var pool = new List<CatalogEntry>();
+            foreach (var e in LoadoutCatalog.Entries)
+                if (LoadoutCatalog.PriceOf(e, mult) > 0 && LoadoutCatalog.IsSpawnable(e.Id)) pool.Add(e);
+
+            var counts = new Dictionary<string, int>();
+            cost = 0;
+            int total = 0;
+            var affordable = new List<(CatalogEntry entry, long step, float weight)>();
+            while (total < MaxRandomItems)
+            {
+                affordable.Clear();
+                float weightSum = 0f;
+                foreach (var e in pool)
+                {
+                    counts.TryGetValue(e.Id, out var n);
+                    if (n >= MaxRandomPerItem) continue;
+                    // price of the line with one more, minus the line now (loose rounds are rounded per line)
+                    long step = LoadoutCatalog.PriceOf(e, mult, n + 1) - LoadoutCatalog.PriceOf(e, mult, n);
+                    if (cost + step > budget) continue;
+                    float w = n == 0 ? 1f : 0.25f;
+                    affordable.Add((e, step, w));
+                    weightSum += w;
+                }
+                if (affordable.Count == 0) break;
+
+                float roll = UnityEngine.Random.value * weightSum;
+                var pick = affordable[affordable.Count - 1];
+                foreach (var a in affordable)
+                {
+                    roll -= a.weight;
+                    if (roll > 0f) continue;
+                    pick = a;
+                    break;
+                }
+                counts.TryGetValue(pick.entry.Id, out var have);
+                counts[pick.entry.Id] = have + 1;
+                cost += pick.step;
+                total++;
+            }
+
+            var order = new List<Line>();
+            foreach (var pair in counts)
+                if (LoadoutCatalog.TryGet(pair.Key, out var entry))
+                    order.Add(new Line { Entry = entry, Count = pair.Value });
+            return order;
+        }
+
+        private const int MaxRandomPerItem = 3;
+        private const int MaxRandomItems = 40;
+
         /// <summary>Spawns the supply crate at the body's feet and loads the order into it.</summary>
-        public static void Spawn(Body body, List<Line> order)
+        public static void Spawn(Body body, List<Line> order) => Spawn(body, order, ModConfig.RandomCondition.Value);
+
+        public static void Spawn(Body body, List<Line> order, bool randomCondition)
         {
             Vector2 pos = body.transform.position;
             var crateGo = Utils.Create(SupplyCrate.ItemId, pos, 0f);
@@ -58,6 +122,7 @@ namespace CasPrepared
                     // Plain prefab spawn, same as traders do (in multiplayer Together registers new objects for sync).
                     var go = Utils.Create(line.Entry.Id, pos, 0f);
                     LoadoutCatalog.PrepareSpawned(go);
+                    if (randomCondition) ItemCondition.Apply(go);
                     if (go == null || crate == null) continue;
                     var item = go.GetComponent<Item>();
                     if (item != null && crate.CanHoldItem(item)) crate.LoadItem(item);

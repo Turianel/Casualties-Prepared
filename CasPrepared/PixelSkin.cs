@@ -120,8 +120,10 @@ namespace CasPrepared
             var fill = Solid(AccentColor);
             var fillDanger = Solid(DangerColor);
 
-            int fs = FontSize;
-            int pad = Mathf.Max(2, Mathf.RoundToInt(fs * 0.35f));
+            // text is one step smaller than the layout unit (long translations need the room)
+            int fs = Mathf.Max(9, FontSize - Mathf.Max(1, Mathf.RoundToInt(scale)));
+            int pad = Mathf.Max(2, Mathf.RoundToInt(FontSize * 0.35f));
+            FitCache.Clear();
 
             // ---- base text styles ----
             Label = Text(Skin.label, TextColor, fs);
@@ -458,6 +460,80 @@ namespace CasPrepared
             tex.Apply();
             OwnedTextures.Add(tex);
             return tex;
+        }
+
+        // ---- auto-fit: single-line captions shrink their font until they fit their rect ----
+
+        private static readonly System.Collections.Generic.Dictionary<GUIStyle, System.Collections.Generic.Dictionary<int, GUIStyle>> FitCache =
+            new System.Collections.Generic.Dictionary<GUIStyle, System.Collections.Generic.Dictionary<int, GUIStyle>>();
+        private static readonly GUIContent FitContent = new GUIContent();
+        private const float MinFitScale = 0.55f;
+
+        /// <summary>
+        /// <paramref name="style"/> or a copy with a smaller font so <paramref name="text"/> fits in
+        /// <paramref name="width"/> pixels (padding included) on one line. Never below 55% of the original size.
+        /// </summary>
+        public static GUIStyle Fit(GUIStyle style, string text, float width)
+        {
+            if (style == null || string.IsNullOrEmpty(text) || width <= 1f || style.wordWrap) return style;
+            FitContent.text = text;
+            if (style.CalcSize(FitContent).x <= width) return style;
+            int size = style.fontSize > 0 ? style.fontSize : FontSize;
+            int min = Mathf.Max(6, Mathf.RoundToInt(size * MinFitScale));
+            GUIStyle smaller = style;
+            for (int s = size - 1; s >= min; s--)
+            {
+                smaller = Sized(style, s);
+                if (smaller.CalcSize(FitContent).x <= width) break;
+            }
+            return smaller;
+        }
+
+        private static GUIStyle Sized(GUIStyle style, int size)
+        {
+            if (!FitCache.TryGetValue(style, out var bySize))
+            {
+                if (FitCache.Count > 256) FitCache.Clear();
+                FitCache[style] = bySize = new System.Collections.Generic.Dictionary<int, GUIStyle>();
+            }
+            if (!bySize.TryGetValue(size, out var sized))
+                bySize[size] = sized = new GUIStyle(style) { fontSize = size };
+            return sized;
+        }
+
+        /// <summary>Natural one-line width of a caption in a style (padding included).</summary>
+        public static float TextWidth(GUIStyle style, string text)
+        {
+            FitContent.text = text ?? string.Empty;
+            return style.CalcSize(FitContent).x;
+        }
+
+        /// <summary>
+        /// GUILayout button whose caption never widens the layout: the rect comes from the options
+        /// (fixed width or a share of the free space) and the font shrinks to fit it.
+        /// </summary>
+        public static bool FitButton(string text, GUIStyle style, params GUILayoutOption[] options)
+        {
+            var rect = GUILayoutUtility.GetRect(GUIContent.none, style, options);
+            return GUI.Button(rect, text, Fit(style, text, rect.width));
+        }
+
+        /// <summary>GUILayout label taking a share of the free space (or a fixed width); the font shrinks to fit it.</summary>
+        public static void FitLabel(string text, GUIStyle style, params GUILayoutOption[] options)
+        {
+            var rect = GUILayoutUtility.GetRect(GUIContent.none, style, options);
+            GUI.Label(rect, text, Fit(style, text, rect.width));
+        }
+
+        /// <summary>GUILayout label as wide as its text but at most <paramref name="maxWidth"/>; shrinks past that.</summary>
+        public static float FitLabel(string text, GUIStyle style, float maxWidth, params GUILayoutOption[] options)
+        {
+            float w = Mathf.Max(1f, Mathf.Min(TextWidth(style, text), maxWidth));
+            var all = new GUILayoutOption[options.Length + 1];
+            options.CopyTo(all, 0);
+            all[options.Length] = GUILayout.Width(w);
+            GUILayout.Label(text, Fit(style, text, w), all);
+            return w + style.margin.horizontal;
         }
 
         private static GUIStyle Text(GUIStyle from, Color color, int size)
