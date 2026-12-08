@@ -3,6 +3,11 @@
 Release notes for both builds. `release/release.py <version>` uses the `## <version>` section
 as the GitHub release notes and the Nexus Mods changelog.
 
+## 1.3.1
+
+- Fix: updating from the game did not install when CasPrepared.dll sits directly in BepInEx/plugins (without its own folder). Such installs need this version installed by hand once.
+- Download files now have a fixed name, so the direct download links always point to the newest version.
+
 ## 1.3.0
 
 - Teleport delivery: the Corporation answers your request with a voice line, then teleports the crate in with sound, lightning, distortion and a flash. Can be turned off in the settings.

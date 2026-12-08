@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -167,9 +168,11 @@ namespace CasPrepared
             }
 
             LatestVersion = best.ToString();
-            var assetName = $"{Package}-{LatestVersion}.zip";
-            var asset = (bestRelease["assets"] as JArray)?.OfType<JObject>()
-                .FirstOrDefault(a => string.Equals(a.Value<string>("name"), assetName, StringComparison.OrdinalIgnoreCase));
+            // "<Package>.zip" since 1.3.1 (a fixed name for direct links), "<Package>-<version>.zip" before
+            var assets = (bestRelease["assets"] as JArray)?.OfType<JObject>().ToList() ?? new List<JObject>();
+            JObject Find(string name) =>
+                assets.FirstOrDefault(a => string.Equals(a.Value<string>("name"), name, StringComparison.OrdinalIgnoreCase));
+            var asset = Find($"{Package}.zip") ?? Find($"{Package}-{LatestVersion}.zip");
             _assetUrl = asset?.Value<string>("browser_download_url");
             _assetDigest = asset?.Value<string>("digest");
             if (_assetUrl == null)

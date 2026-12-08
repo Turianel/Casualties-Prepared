@@ -54,10 +54,12 @@ namespace CasPrepared.Updater
             if (string.IsNullOrEmpty(target) || !Directory.Exists(files))
                 throw new InvalidDataException("incomplete staged update");
 
-            // only ever write into a folder under BepInEx/plugins
+            // only ever write into BepInEx/plugins or a folder under it
+            // (the plugins folder itself when the DLL was dropped there without a subfolder)
             var full = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var plugins = Path.GetFullPath(Paths.PluginPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (!full.StartsWith(plugins + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (!full.Equals(plugins, StringComparison.OrdinalIgnoreCase) &&
+                !full.StartsWith(plugins + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("target is outside BepInEx/plugins: " + full);
 
             Directory.CreateDirectory(full);

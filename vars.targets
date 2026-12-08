@@ -12,7 +12,9 @@
   <PropertyGroup>
     <BepInExDir Condition="'$(BepInExDir)' == '' and '$(BaseGamePath)' != ''">$(BaseGamePath)\BepInEx</BepInExDir>
     <GameAssembliesDir Condition="'$(GameAssembliesDir)' == '' and '$(BaseGamePath)' != ''">$(BaseGamePath)\CasualtiesUnknown_Data\Managed</GameAssembliesDir>
-    <CUCoreLibDllPath Condition="'$(CUCoreLibDllPath)' == ''">$(BepInExDir)\plugins\CUCoreLib.dll</CUCoreLibDllPath>
     <TogetherDir Condition="'$(TogetherDir)' == ''">$(BepInExDir)\plugins\Together</TogetherDir>
+    <!-- Standalone CUCoreLib install, else the copy that Casualties: Together bundles in its own folder -->
+    <CUCoreLibDllPath Condition="'$(CUCoreLibDllPath)' == '' and Exists('$(BepInExDir)\plugins\CUCoreLib.dll')">$(BepInExDir)\plugins\CUCoreLib.dll</CUCoreLibDllPath>
+    <CUCoreLibDllPath Condition="'$(CUCoreLibDllPath)' == ''">$(TogetherDir)\CUCoreLib.dll</CUCoreLibDllPath>
   </PropertyGroup>
 </Project>

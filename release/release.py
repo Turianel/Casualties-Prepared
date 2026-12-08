@@ -9,9 +9,13 @@ Steps:
   1. Checks: version matches Plugin.cs / .csproj, working tree is clean and pushed, tags are free.
   2. Builds every package in Release (without copying into the game).
   3. Packages into release/out/<version>/:
-       <Assembly>-<version>.zip              GitHub / Nexus (folder for BepInEx/plugins)
-       <Assembly>-<version>-thunderstore.zip Thunderstore (+ icon.png, manifest.json, README.md)
+       <Assembly>.zip                        GitHub / Nexus (folder for BepInEx/plugins); a fixed name, so
+                                             releases/latest/download/<Assembly>.zip always points to the newest
+       <Assembly>-<version>.zip              the same file under the old name (in-game updaters of 1.2.0-1.3.0 look for it)
+       <Assembly>-thunderstore.zip           Thunderstore (+ icon.png, manifest.json, README.md)
   4. Creates one GitHub release per package (tags v<version> and S-<version>) with its zips.
+     The multiplayer release is "latest" and also carries CasPreparedStandalone.zip, so both
+     direct links in the README work.
      Release notes come from CHANGELOG.md ("## <version>" section) or --notes.
      Publishing a release starts .github/workflows/publish.yml (Nexus Mods + Thunderstore).
 """
@@ -101,10 +105,12 @@ def package(pkg, cfg, version, files, outdir):
     name = pkg["assembly"]
     plugin_files = [(f"{name}/{os.path.basename(f)}", open(f, "rb").read()) for f in files]
 
-    plain = os.path.join(outdir, f"{name}-{version}.zip")
+    plain = os.path.join(outdir, f"{name}.zip")
     with zipfile.ZipFile(plain, "w", zipfile.ZIP_DEFLATED) as z:
         for arc, data in plugin_files:
             z.writestr(arc, data)
+    legacy = os.path.join(outdir, f"{name}-{version}.zip")
+    shutil.copyfile(plain, legacy)
 
     manifest = {
         "name": pkg["thunderstore"]["name"],
@@ -113,15 +119,16 @@ def package(pkg, cfg, version, files, outdir):
         "description": pkg["thunderstore"]["description"],
         "dependencies": pkg["thunderstore"]["dependencies"],
     }
-    store = os.path.join(outdir, f"{name}-{version}-thunderstore.zip")
+    store = os.path.join(outdir, f"{name}-thunderstore.zip")
     with zipfile.ZipFile(store, "w", zipfile.ZIP_DEFLATED) as z:
         for arc, data in plugin_files:
             z.writestr(arc, data)
         z.writestr("icon.png", open(os.path.join(ROOT, ts["icon"]), "rb").read())
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
         z.writestr("README.md", read(pkg["thunderstore"]["readme"]).encode("utf-8"))
-    print(f"  {os.path.relpath(plain, ROOT)}\n  {os.path.relpath(store, ROOT)}")
-    return [plain, store]
+    for f in (plain, legacy, store):
+        print("  " + os.path.relpath(f, ROOT))
+    return [plain, legacy, store]
 
 
 def main():
@@ -183,14 +190,23 @@ def main():
     with open(notes_file, "w", encoding="utf-8") as f:
         f.write(notes + "\n")
     target = git("rev-parse", "HEAD")
+    standalone_zip = assets["standalone"][0] if "standalone" in assets else None
     for key, pkg in packages.items():
         tag = pkg["tag_prefix"] + version
-        cmd = [gh, "release", "create", tag, *assets[key],
+        files = list(assets[key])
+        if key == "multiplayer" and standalone_zip:
+            files.append(standalone_zip)  # latest/download/CasPreparedStandalone.zip
+        cmd = [gh, "release", "create", tag, *files,
                "--title", f"{pkg['release_title']} {version}",
                "--notes-file", notes_file, "--target", target]
         # the multiplayer build stays the repository's "latest" release
         cmd.append("--latest" if key == "multiplayer" else "--latest=false")
         run(cmd)
+    if standalone_zip and "multiplayer" not in packages:
+        # standalone-only release: refresh the copy in the current "latest" (multiplayer) release
+        latest = run([gh, "release", "view", "--json", "tagName", "-q", ".tagName"], capture=True).strip()
+        if latest:
+            run([gh, "release", "upload", latest, standalone_zip, "--clobber"])
     print("\nReleases created. The publish workflow uploads them to Nexus Mods and Thunderstore:")
     print("  " + run([gh, "repo", "view", "--json", "url", "-q", ".url"], capture=True).strip() + "/actions")
 

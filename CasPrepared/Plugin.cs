@@ -12,7 +12,7 @@ namespace CasPrepared
     {
         public const string ModGUID = "com.casprepared.loadout";
         public const string ModName = "CasPrepared";
-        public const string ModVersion = "1.3.0";
+        public const string ModVersion = "1.3.1";
 
         internal static new ManualLogSource Logger;
         private readonly Harmony _harmony = new Harmony(ModGUID);

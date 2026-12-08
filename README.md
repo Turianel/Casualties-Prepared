@@ -30,6 +30,13 @@ Addon for **CU** multiplayer mod (**Casualties: Together**). After spawning, eac
 
 - **Same version everywhere.** The host and every player need the same CasPrepared version (1.2 does not work with 1.1). A player with another version sees the host as having no mod.
 
+## Download
+
+- Multiplayer build: [CasPrepared.zip](https://github.com/Turianel/Casualties-Prepared/releases/latest/download/CasPrepared.zip)
+- Standalone (single-player) build: [CasPreparedStandalone.zip](https://github.com/Turianel/Casualties-Prepared/releases/latest/download/CasPreparedStandalone.zip)
+
+Both links always point to the newest release. Unpack the folder into `BepInEx/plugins`, or install from [Thunderstore](https://thunderstore.io/) or Nexus Mods with a mod manager.
+
 ## Requirements
 
 - [BepInEx](https://github.com/bepinex/bepinex)
@@ -85,8 +92,6 @@ Random condition, Quickstart and every-N-layers settings are in the settings men
 
 ## Standalone (single-player) version
 
-> The standalone build is frozen: it gets compatibility updates only. For richer single-player starts (traits, body, kit editor), try [Starter Kits](https://www.nexusmods.com/scavprototype/mods/1081).
-
 `CasPreparedStandalone` is a separate build for single-player runs. It needs only BepInEx and CUCoreLib, not Casualties: Together.
 
 - Same menu, catalog, budget, prices and supply crate.
@@ -110,7 +115,7 @@ Settings are stored in `BepInEx/config/com.casprepared.standalone.cfg`, item rul
 
 1. Bump the version in `Plugin.cs` and the `.csproj` of both builds, add a `## <version>` section to `CHANGELOG.md`, commit and push.
 2. Run `python release/release.py <version>` (add `--only multiplayer` or `--only standalone` for one build, `--dry-run` to only build and package).
-3. The script builds both projects, packages the zips into `release/out/<version>/` and creates the GitHub releases `v<version>` and `S-<version>`.
+3. The script builds both projects, packages the zips into `release/out/<version>/` and creates the GitHub releases `v<version>` and `S-<version>`. The zips have fixed names (`CasPrepared.zip`, `CasPreparedStandalone.zip`), so the download links above stay valid; the `v` release also carries `CasPreparedStandalone.zip`, and every release keeps a copy named `<Assembly>-<version>.zip` for the in-game updater of 1.2.0 - 1.3.0.
 4. `.github/workflows/publish.yml` then uploads each release to Nexus Mods and Thunderstore (secrets `NEXUS` and `THUNDERSTORE`).
 
 ## License
