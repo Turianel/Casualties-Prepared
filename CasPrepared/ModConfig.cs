@@ -35,6 +35,7 @@ namespace CasPrepared
         // runs that start deeper (QoL Quickstart and similar)
         public static ConfigEntry<bool> QuickstartCrate;
         public static ConfigEntry<bool> QuickstartRandomCondition;
+        public static ConfigEntry<bool> DeliveryEffects;
 
         // another purchase every N layers
         public static ConfigEntry<bool> RepeatEnabled;
@@ -113,6 +114,10 @@ namespace CasPrepared
                 "a crate of random items worth the budget right away.");
             QuickstartRandomCondition = cfg.Bind(quick, "RandomCondition", true,
                 "Items of that crate arrive in random condition (uses the ItemCondition ranges).");
+
+            DeliveryEffects = cfg.Bind("Delivery", "Teleport", true,
+                "The Corporation teleports the crate in: a voice line, then the teleport effect and the crate a few seconds later. " +
+                "Off: the crate appears right away.");
 
             const string repeat = "EveryNLayers";
             RepeatEnabled = cfg.Bind(repeat, "Enabled", false, "Open the loadout menu again every N layers.");

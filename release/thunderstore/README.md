@@ -21,6 +21,7 @@ The host and every player need the same CasPrepared version (1.2 does not work w
 * Random item condition (optional). Items arrive worn, sometimes wet, with magazines and bottles partly filled.
 * Quickstart support. A run that starts deeper (QoL Unknown's Quickstart) gives every player a random crate worth the budget.
 * Every N layers (optional). The menu opens again every N layers with its own budget.
+* Teleport delivery. The Corporation answers your request with a voice line and teleports the crate in. Each crate glows in its owner's player colour.
 * Updates. A notice in the main menu when a new version is out (mod managers: update there).
 * Host-authoritative. Every purchase is a request to the host over Casualties: Together. The host validates it and spawns the items at the player's position.
 * Supply crate. Items arrive in a temporary crate that cannot be carried or worn. It decays after 5 minutes by default, and its contents drop on the floor.
@@ -46,6 +47,7 @@ All commands go through one console command: casprep \[command] \[value]. Tab co
 |casprep reset \[player/all]|Let a player pick a loadout again|
 |casprep cheats|Show whether cheat rules allow casprep giveloadout|
 |casprep giveloadout \[player]|Open the menu again; needs sv\_cheats (and AllowClientCheatCommands for clients)|
+|casprep fx \[first/repeat]|Preview the teleport delivery (needs cheats)|
 |casprep update \[check/install]|Look for a new release, or download and install it|
 |casprep setprice \[item] \[price]|Custom base price per unit, before the multiplier|
 |casprep resetprice \[item/all]|Back to the trader price|

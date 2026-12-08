@@ -40,7 +40,24 @@ namespace CasPrepared
             public float StartTime;
             public int Layer;
             public bool Repeat;
+            public bool Granted; // opened by casprep giveloadout
         }
+
+        /// <summary>Subject numbers the players reported (status / buy), for the delivery line.</summary>
+        private static readonly Dictionary<string, int> Specimens = new Dictionary<string, int>();
+        /// <summary>Players granted a menu by casprep giveloadout whose window has not opened yet.</summary>
+        private static readonly HashSet<string> GrantedKeys = new HashSet<string>();
+
+        private static void RememberSpecimen(ScavPlayer plr, JToken payload)
+        {
+            int id = payload?.Value<int?>(P.KeySpecimen) ?? 0;
+            if (plr != null && id > 0) Specimens[KeyOf(plr)] = id;
+        }
+
+        private static int SpecimenOf(string key) => Specimens.TryGetValue(key, out var id) ? id : 0;
+
+        private static Delivery.Owner OwnerOf(ScavPlayer plr) =>
+            new Delivery.Owner { Id = plr.playerId.id, Color = Delivery.PlayerColor(plr) };
 
         // Persisted per campaign (save file).
         private static readonly Dictionary<string, Record> Records = new Dictionary<string, Record>();
@@ -65,6 +82,7 @@ namespace CasPrepared
                 (uint sender, JToken payload) => HandleStatus(sender, payload));
             MultiplayerBridge.RegisterServerHandler(P.BuyChannel,
                 (uint sender, JToken payload) => HandleBuy(sender, payload));
+            SupplyCrateBehaviour.RegisterNetwork();
             MultiplayerBridge.RegisterServerHandler(P.GiveChannel,
                 (uint sender, JToken payload) => HandleGive(sender, payload, fromHost: false));
         }
@@ -268,6 +286,7 @@ namespace CasPrepared
         {
             if (!Net.IsServer) return null;
             var plr = FindPlayer(sender);
+            RememberSpecimen(plr, payload);
             if (payload?.Value<bool?>(P.KeyReady) == true) TryOpenWindow(plr);
             var status = BuildStatus(plr);
             var rules = ItemRulesStore.Local;
@@ -303,7 +322,8 @@ namespace CasPrepared
                 Origin = plr.body.transform.position,
                 StartTime = Time.realtimeSinceStartup,
                 Layer = layer,
-                Repeat = offer == Offer.Repeat
+                Repeat = offer == Offer.Repeat,
+                Granted = GrantedKeys.Remove(key)
             };
             Plugin.Logger.LogInfo($"Loadout window opened for {plr.playerName} ({key}) on layer {layer + 1}" +
                                   (offer == Offer.Repeat ? " (repeat purchase)" : string.Empty) + $" at {plr.body.transform.position}.");
@@ -313,7 +333,9 @@ namespace CasPrepared
         private static void GiveQuickstart(ScavPlayer plr, string key, int layer)
         {
             var order = LoadoutOrder.Random(ModConfig.Budget.Value, out var cost);
-            if (order.Count > 0) LoadoutOrder.Spawn(plr.body, order, ModConfig.QuickstartRandomCondition.Value);
+            bool random = ModConfig.QuickstartRandomCondition.Value;
+            var owner = OwnerOf(plr);
+            if (order.Count > 0) Delivery.Send(plr.body, false, SpecimenOf(key), pos => LoadoutOrder.Spawn(pos, order, random, owner.Color), owner);
             Records[key] = new Record { State = RecordState.Used, Layer = layer, Quickstart = true };
             var msg = $"{plr.playerName} received a random Quickstart crate ({order.Sum(l => l.Count)} items, cost {cost}/{ModConfig.Budget.Value}).";
             Plugin.Logger.LogInfo(msg);
@@ -326,6 +348,7 @@ namespace CasPrepared
         {
             Records.Clear();
             PendingByKey.Clear();
+            GrantedKeys.Clear();
             _campaignKnown = false;
             _startLayer = 0;
             _quickstart = false;
@@ -336,6 +359,7 @@ namespace CasPrepared
         {
             if (!Net.IsServer) return null;
             var plr = FindPlayer(sender);
+            RememberSpecimen(plr, payload);
             try
             {
                 var error = TryBuy(plr, payload);
@@ -343,6 +367,7 @@ namespace CasPrepared
                 {
                     [P.KeyOk] = error == null,
                     [P.KeyError] = error,
+                    [P.KeyDelivery] = Delivery.Enabled,
                     [P.KeyStatus] = BuildStatus(plr)
                 };
             }
@@ -394,7 +419,9 @@ namespace CasPrepared
             var error = LoadoutOrder.Build(selection, budget, out var order, out var cost, out var total);
             if (error != null) return error;
 
-            LoadoutOrder.Spawn(plr.body, order);
+            bool random = ModConfig.RandomCondition.Value;
+            var owner = OwnerOf(plr);
+            Delivery.Send(plr.body, pending.Repeat || pending.Granted, SpecimenOf(key), pos => LoadoutOrder.Spawn(pos, order, random, owner.Color), owner);
 
             PendingByKey.Remove(key);
             Records[key] = new Record { State = RecordState.Used, Layer = pending.Layer };
@@ -460,6 +487,7 @@ namespace CasPrepared
             var key = KeyOf(plr);
             Records.Remove(key);
             PendingByKey.Remove(key);
+            GrantedKeys.Add(key); // the delivery line treats it as a repeat request
             // A granted menu is always a normal one, never the Quickstart crate.
             bool quick = _quickstart;
             _quickstart = false;

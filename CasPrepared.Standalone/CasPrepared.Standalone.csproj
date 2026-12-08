@@ -9,7 +9,7 @@
     <AssemblyName>CasPreparedStandalone</AssemblyName>
     <RootNamespace>CasPrepared</RootNamespace>
     <Product>CasPrepared Standalone - single-player spawn loadouts</Product>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <DefineConstants>$(DefineConstants);STANDALONE</DefineConstants>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
@@ -35,6 +35,7 @@
     <!-- Shared with the multiplayer build -->
     <Compile Include="..\CasPrepared\CampaignPatches.cs" Link="Shared\CampaignPatches.cs" />
     <Compile Include="..\CasPrepared\ItemCondition.cs" Link="Shared\ItemCondition.cs" />
+    <Compile Include="..\CasPrepared\Delivery.cs" Link="Shared\Delivery.cs" />
     <Compile Include="..\CasPrepared\ItemRules.cs" Link="Shared\ItemRules.cs" />
     <Compile Include="..\CasPrepared\LoadoutCatalog.cs" Link="Shared\LoadoutCatalog.cs" />
     <Compile Include="..\CasPrepared\LoadoutCommands.cs" Link="Shared\LoadoutCommands.cs" />
@@ -56,6 +57,7 @@
 
     <!-- Same resource name as the multiplayer build: CasPrepared.images.supplycrate.png -->
     <EmbeddedResource Include="..\CasPrepared\images\**\*.png" Link="images\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\CasPrepared\sound\delivery.wav" LogicalName="CasPrepared.sound.delivery.wav" Link="sound\delivery.wav" />
   </ItemGroup>
 
   <ItemGroup>

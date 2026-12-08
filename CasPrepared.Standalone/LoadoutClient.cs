@@ -180,7 +180,8 @@ namespace CasPrepared
             var order = LoadoutOrder.Random(ModConfig.Budget.Value, out var cost);
             try
             {
-                if (order.Count > 0) LoadoutOrder.Spawn(body, order, ModConfig.QuickstartRandomCondition.Value);
+                bool random = ModConfig.QuickstartRandomCondition.Value;
+                if (order.Count > 0) Delivery.Send(body, false, WoundView.specimenId, pos => LoadoutOrder.Spawn(pos, order, random));
             }
             catch (System.Exception e)
             {
@@ -277,7 +278,8 @@ namespace CasPrepared
 
             try
             {
-                LoadoutOrder.Spawn(body, order);
+                bool random = ModConfig.RandomCondition.Value;
+                Delivery.Send(body, _pendingRepeat, WoundView.specimenId, pos => LoadoutOrder.Spawn(pos, order, random));
             }
             catch (System.Exception e)
             {
@@ -291,7 +293,7 @@ namespace CasPrepared
             Plugin.Logger.LogInfo($"Loadout received ({total} items, cost {cost}/{budget}) on layer {_pendingLayer + 1}.");
             LoadoutUI.Close();
             LoadoutUI.ClearSelection();
-            Alert(Text.Delivered);
+            if (!Delivery.Enabled) Alert(Text.Delivered); // otherwise the Corporation's line says it
         }
 
         public static string DescribeState()

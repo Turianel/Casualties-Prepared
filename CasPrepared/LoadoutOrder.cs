@@ -108,10 +108,14 @@ namespace CasPrepared
         /// <summary>Spawns the supply crate at the body's feet and loads the order into it.</summary>
         public static void Spawn(Body body, List<Line> order) => Spawn(body, order, ModConfig.RandomCondition.Value);
 
-        public static void Spawn(Body body, List<Line> order, bool randomCondition)
+        public static void Spawn(Body body, List<Line> order, bool randomCondition) =>
+            Spawn((Vector2)body.transform.position, order, randomCondition);
+
+        /// <summary>The crate with the order inside, at a point (the delivery spawns it after its effect).</summary>
+        public static void Spawn(Vector2 pos, List<Line> order, bool randomCondition, Color? owner = null)
         {
-            Vector2 pos = body.transform.position;
             var crateGo = Utils.Create(SupplyCrate.ItemId, pos, 0f);
+            if (owner.HasValue && crateGo != null) SupplyCrateBehaviour.SetOwnerColor(crateGo, owner.Value);
             var crate = crateGo != null ? crateGo.GetComponent<Container>() : null;
             if (crate == null) Plugin.Logger.LogWarning("Supply crate failed to spawn, items will be dropped on the floor.");
 

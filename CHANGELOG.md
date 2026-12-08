@@ -3,6 +3,13 @@
 Release notes for both builds. `release/release.py <version>` uses the `## <version>` section
 as the GitHub release notes and the Nexus Mods changelog.
 
+## 1.3.0
+
+- Teleport delivery: the Corporation answers your request with a voice line, then teleports the crate in with sound, lightning, distortion and a flash. Can be turned off in the settings.
+- In multiplayer the voice line is shown only to the player who called the crate.
+- The crate's screen and light take the owner's player colour, so everyone sees whose crate it is.
+- Starter Kits compatibility is tested and working (Starter Kits 1.2.0 or newer).
+
 ## 1.2.0
 
 - Settings tab in the game's settings menu.

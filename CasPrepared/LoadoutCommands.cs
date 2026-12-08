@@ -57,7 +57,7 @@ namespace CasPrepared
         }
 
         private static string HostTag(Sub s) =>
-            s.Name == "menu" || s.Name == "help" || s.Name == "giveloadout" || s.Name == "cheats" || s.Name == "update" ? string.Empty : HostOnly;
+            s.Name == "menu" || s.Name == "help" || s.Name == "giveloadout" || s.Name == "cheats" || s.Name == "update" || s.Name == "fx" ? string.Empty : HostOnly;
 
         private static void AddSubs()
         {
@@ -160,6 +160,18 @@ namespace CasPrepared
                 i => i == 0 ? Fill(FillKind.Added) : null, ("item", "Item added with casprep additem."));
             Add("items", "List custom prices, hidden and added items.", p => ListRules());
 
+            // ---- delivery preview ----
+            Add("fx", "(cheat) Play the teleport delivery in front of you (effect only, no crate, only you see it).",
+                p =>
+                {
+                    var blocked = FxBlockReason();
+                    if (blocked != null) throw new Exception(blocked);
+                    bool repeat = p.Length >= 1 && p[0].Trim().Equals("repeat", StringComparison.OrdinalIgnoreCase);
+                    if (!Delivery.Preview(repeat)) throw new Exception("Your character is not in the world.");
+                    Log("Delivery preview" + (repeat ? " (repeat line)." : "."));
+                },
+                i => i == 0 ? new List<string> { "first", "repeat" } : null, ("first/repeat", "Which set of voice lines to use."));
+
             // ---- updates ----
             Add("update", "Check GitHub for a new CasPrepared release, or download and install it (finishes on the next start).",
                 p =>
@@ -171,6 +183,17 @@ namespace CasPrepared
                     Log(Updater.Message ?? "Working...");
                 },
                 i => i == 0 ? UpdateList : null, ("check/install", "check: look for a new release. install: download it."));
+        }
+
+        /// <summary>casprep fx needs cheats: sv_cheats in multiplayer (Together's rules, like giveloadout),
+        /// a cheated run or the sandbox in single player.</summary>
+        private static string FxBlockReason()
+        {
+#if !STANDALONE
+            if (Net.IsRunning) return LoadoutServer.CheatBlockReason(fromHost: Net.IsServer);
+#endif
+            if (RuleEditor.InSandbox || (WorldGeneration.world != null && SteamManager.disableAchievements)) return null;
+            return "Needs cheats: use any cheat command first (this run will not give achievements), or play the sandbox.";
         }
 
         private static string Describe(string standalone, string multiplayer)

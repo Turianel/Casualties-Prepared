@@ -34,6 +34,8 @@
     "gamesetcasprepared.quickstartcratedsc": "Если игра запускается через Quickstart, спавнится ящик с рандомным снаряжением за установленный бюджет.",
     "gamesetcasprepared.quickstartcondition": "Quickstart: Случайное состояние предметов",
     "gamesetcasprepared.quickstartconditiondsc": "Применять ли к предметом из рандомного ящика настройку случайных состояний.",
+    "gamesetcasprepared.delivery": "Эффект доставки",
+    "gamesetcasprepared.deliverydsc": "Визуальный эффект и реплика учёных, который сопровождает появление ящика.",
     "gamesetcasprepared.repeat": "Меню выкладки каждые N слоёв",
     "gamesetcasprepared.repeatdsc": "Даёт доступ к меню выкладки после прохождения определенного количества слоёв",
     "gamesetcasprepared.repeatlayers": "Количество слоев для доступа к выкладке",
@@ -238,6 +240,13 @@
     "casprepared.update.missing": "CasPrepared {0} вышел, Но загрузка недоступна. Можно скачать тут {1}",
     "casprepared.update.out.modmanager": "CasPrepared {0} вышел. Апдейт доступен в мод менеджере.",
     "casprepared.update.out": "CasPrepared {0} вышел (у тебя {1}).",
-    "casprepared.update.ready": "CasPrepared {0} готов: требуется перезагрузка."
+    "casprepared.update.ready": "CasPrepared {0} готов: требуется перезагрузка.",
+    "casprepared.delivery.first1": "Запрос одобрен. Посылка отправлена.",
+    "casprepared.delivery.first2": "Субъект {0} на связи и запрашивает вещи. Можем высылать.",
+    "casprepared.delivery.first3": "Триангуляция позиции, жди...",
+    "casprepared.delivery.first4": "Тестируем телепор... Отправляем их хлам.",
+    "casprepared.delivery.repeat1": "Субъект {0} жив. Одобряем запрос.",
+    "casprepared.delivery.repeat2": "Всё ещё дышит? Отправим мотивирующий подарок.",
+    "casprepared.delivery.repeat3": "Многообещающие результаты. Давайте пришлём им награду."
   }
 }

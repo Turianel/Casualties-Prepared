@@ -155,7 +155,8 @@ namespace CasPrepared
         {
             _statusInFlight = true;
             _statusSentAt = Time.realtimeSinceStartup;
-            var payload = new JObject { [P.KeyReady] = true, [P.KeyRulesHash] = Net.IsServer ? ItemRulesStore.Local.Hash : _remoteRulesHash };
+            var payload = new JObject { [P.KeyReady] = true, [P.KeyRulesHash] = Net.IsServer ? ItemRulesStore.Local.Hash : _remoteRulesHash,
+                [P.KeySpecimen] = WoundView.specimenId };
             if (!Send(P.StatusChannel, payload, OnStatus)) _statusInFlight = false;
         }
 
@@ -194,7 +195,7 @@ namespace CasPrepared
 
             BuyInFlight = true;
             _buySentAt = Time.realtimeSinceStartup;
-            if (!Send(P.BuyChannel, new JObject { [P.KeyItems] = items }, OnBuy))
+            if (!Send(P.BuyChannel, new JObject { [P.KeyItems] = items, [P.KeySpecimen] = WoundView.specimenId }, OnBuy))
             {
                 BuyInFlight = false;
                 LoadoutUI.SetMessage(Text.HostUnreachable);
@@ -245,7 +246,8 @@ namespace CasPrepared
             {
                 LoadoutUI.Close();
                 LoadoutUI.ClearSelection();
-                Alert(Text.Delivered);
+                // with the teleport delivery the Corporation's line says it; older hosts don't send the flag
+                if (result.Value<bool?>(P.KeyDelivery) != true) Alert(Text.Delivered);
             }
             else
             {

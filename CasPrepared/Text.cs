@@ -205,6 +205,17 @@ namespace CasPrepared
         public static string RepeatAvailable => T("msg.repeat", "Supply drop available again on layer {0}: press {1}. Budget {2}.");
         public static string RepeatAvailableSolo => T("msg.repeat.solo", "Supply drop available again on layer {0}: press {1}. Budget {2}. It closes if you move {3} tiles away.");
         public static string QuickstartCrate => T("msg.quickstart", "Quickstart: a supply crate with random items is at your feet.");
+
+        // ---- delivery: the Corporation's voice at the drop point ({0} = subject number, e.g. #48213) ----
+        public static string DeliveryFirst1 => T("delivery.first1", "Request received. Package sent.");
+        public static string DeliveryFirst2 => T("delivery.first2", "Subject {0} is calling and requested stuff. Send it to them");
+        public static string DeliveryFirst3 => T("delivery.first3", "Triangulating your position...");
+        public static string DeliveryFirst4 => T("delivery.first4", "Testing teleporter... sending their garbage.");
+        public static string DeliveryRepeat1 => T("delivery.repeat1", "Subject {0} is alive. Accept their request.");
+        public static string DeliveryRepeat2 => T("delivery.repeat2", "They're still breathing? Send them a motivational gift.");
+        public static string DeliveryRepeat3 => T("delivery.repeat3", "Promising results. Let's give them a reward.");
+        public static string[] DeliveryFirstLines => new[] { DeliveryFirst1, DeliveryFirst2, DeliveryFirst3, DeliveryFirst4 };
+        public static string[] DeliveryRepeatLines => new[] { DeliveryRepeat1, DeliveryRepeat2, DeliveryRepeat3 };
         public static string Delivered => T("msg.delivered", "Supply crate delivered at your feet.");
         public static string WindowClosed => T("msg.closed", "Loadout window closed.");
         public static string WindowClosedReason => T("msg.closedreason", "Loadout window closed: {0}.");

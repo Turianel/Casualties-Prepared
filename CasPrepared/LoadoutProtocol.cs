@@ -47,5 +47,9 @@ namespace CasPrepared
         public const string KeyNextLayer = "nextLayer";
         // reason value: the loadout was a random Quickstart crate
         public const string ReasonQuickstart = "quickstart";
+        // 1.3 (optional, older peers ignore it): the character's subject number for the delivery line,
+        // and in the buy answer whether the crate comes by teleport (the client then skips its own alert)
+        public const string KeySpecimen = "specimen";
+        public const string KeyDelivery = "delivery";
     }
 }

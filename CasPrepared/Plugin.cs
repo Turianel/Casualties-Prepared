@@ -12,7 +12,7 @@ namespace CasPrepared
     {
         public const string ModGUID = "com.casprepared.loadout";
         public const string ModName = "CasPrepared";
-        public const string ModVersion = "1.2.0";
+        public const string ModVersion = "1.3.0";
 
         internal static new ManualLogSource Logger;
         private readonly Harmony _harmony = new Harmony(ModGUID);
@@ -30,6 +30,7 @@ namespace CasPrepared
             ItemRulesStore.Load();
             LoadoutCatalog.RulesProvider = () => LoadoutClient.ActiveRules;
             SupplyCrate.Register();
+            Delivery.Init();
             LoadoutServer.Init();
             LoadoutCommands.Register();
             _harmony.PatchAll();
@@ -47,6 +48,7 @@ namespace CasPrepared
                 LoadoutClient.Tick();
                 LoadoutUI.RangeTick();
                 ItemCondition.Tick();
+                Delivery.Tick();
                 RuleEditor.Tick();
                 Updater.Tick();
                 Interop.LoadoutInterop.LogChanges();

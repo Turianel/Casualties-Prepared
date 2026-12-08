@@ -20,3 +20,6 @@ obj/
 
 # Release packages (release/release.py)
 release/out/
+
+# Original teleport sound (the mod embeds the mono 16-bit copy sound/delivery.wav)
+CasPrepared/sound/135435__garyq__strange-teleport-sound.wav

@@ -64,6 +64,9 @@ namespace CasPrepared
             Int("fillmax", "Fill max %", "Highest fill of magazines, guns and liquid containers.", ModConfig.FillMaxPercent, 0, 100);
 
             // ---- deeper starts ----
+            Bool("delivery", "Delivery FX",
+                "A visual effect and a line of dialogue from the scientists that accompanies the appearance of the crate.",
+                ModConfig.DeliveryEffects);
             Bool("quickstartcrate", "Quickstart: random crate",
                 "Runs that start deeper than the first layer (QoL Quickstart) skip the menu: every player gets a crate of random items worth the budget.",
                 ModConfig.QuickstartCrate);

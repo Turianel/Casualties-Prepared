@@ -25,6 +25,7 @@ Addon for **CU** multiplayer mod (**Casualties: Together**). After spawning, eac
 - **Random item condition** (off by default). Items arrive worn, sometimes wet, with magazines, guns and bottles partly filled. Ranges are set in percent.
 - **Quickstart support.** A run that starts deeper than the first layer (QoL Unknown's Quickstart) skips the menu: every player gets a crate of random items worth the budget at their feet, in random condition by default. QoL's own kit stays.
 - **Every N layers** (off by default). The menu opens again every N layers (default 3) with its own budget. A notice appears right after spawning on such a layer.
+- **Teleport delivery.** The Corporation answers the request with a voice line at the drop point (only the caller sees it), then the crate is teleported in with sound, lightning, distortion and a flash. In multiplayer the crate's screen and light take the owner's player colour. Can be turned off in the settings.
 - **Updates from the game.** CasPrepared checks GitHub for a new release and shows a notice in the main menu. UPDATE downloads it, and it is installed on the next start. Installs managed by a mod manager are told to update there.
 
 - **Same version everywhere.** The host and every player need the same CasPrepared version (1.2 does not work with 1.1). A player with another version sees the host as having no mod.
@@ -54,6 +55,7 @@ Every setting below also has a row in the game's settings menu (CasPrepared tab)
 | `casprep reset [player/all]` | Let a player pick a loadout again |
 | `casprep cheats` | Show whether cheat rules allow `casprep giveloadout` |
 | `casprep giveloadout [player]` | Open the menu again; needs `sv_cheats` (and `AllowClientCheatCommands` for clients) |
+| `casprep fx [first/repeat]` | Preview the teleport delivery in front of you (no crate); needs cheats |
 | `casprep update [check/install]` | Look for a new release on GitHub, or download and install it (finishes on the next start) |
 
 ### Item rules
@@ -113,6 +115,8 @@ Settings are stored in `BepInEx/config/com.casprepared.standalone.cfg`, item rul
 
 ## License
 MIT, see [LICENSE](LICENSE).
+
+Teleport sound: "Strange Teleport Sound" by GaryQ ([freesound.org/s/135435](https://freesound.org/s/135435/), CC0).
 
 ## Additional info from author
 

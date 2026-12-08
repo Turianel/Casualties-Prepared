@@ -34,6 +34,8 @@
     "gamesetcasprepared.quickstartcratedsc": "从更深层开始的游戏（QoL 快速开始）跳过菜单：每名玩家获得一箱价值等于预算的随机物品。",
     "gamesetcasprepared.quickstartcondition": "快速开始：随机状态",
     "gamesetcasprepared.quickstartconditiondsc": "快速开始补给箱里的物品状态随机。",
+    "gamesetcasprepared.delivery": "传送投递",
+    "gamesetcasprepared.deliverydsc": "公司用语音和特效把补给箱传送过来。关闭：补给箱立即出现。",
     "gamesetcasprepared.repeat": "每 N 层再次打开菜单",
     "gamesetcasprepared.repeatdsc": "每隔 N 层再次打开装备菜单。",
     "gamesetcasprepared.repeatlayers": "每 N 层",
@@ -238,6 +240,13 @@
     "casprepared.update.missing": "CasPrepared {0} 已发布，但缺少下载文件。请从 {1} 获取",
     "casprepared.update.out.modmanager": "CasPrepared {0} 已发布。请在模组管理器中更新。",
     "casprepared.update.out": "CasPrepared {0} 已发布（你的版本是 {1}）。",
-    "casprepared.update.ready": "CasPrepared {0} 已就绪：重启游戏以完成更新。"
+    "casprepared.update.ready": "CasPrepared {0} 已就绪：重启游戏以完成更新。",
+    "casprepared.delivery.first1": "请求已收到。包裹已发出。",
+    "casprepared.delivery.first2": "实验体 {0} 正在呼叫，要了些东西。给他们送过去",
+    "casprepared.delivery.first3": "正在三角定位你的位置……",
+    "casprepared.delivery.first4": "测试传送器……把他们的垃圾送过去。",
+    "casprepared.delivery.repeat1": "实验体 {0} 还活着。批准他们的请求。",
+    "casprepared.delivery.repeat2": "他们还在喘气？送他们一份激励礼物。",
+    "casprepared.delivery.repeat3": "结果很有希望。给他们点奖励吧。"
   }
 }

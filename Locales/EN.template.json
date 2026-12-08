@@ -34,6 +34,8 @@
     "gamesetcasprepared.quickstartcratedsc": "Runs that start deeper than the first layer (QoL Quickstart) skip the menu: every player gets a crate of random items worth the budget.",
     "gamesetcasprepared.quickstartcondition": "Quickstart: random condition",
     "gamesetcasprepared.quickstartconditiondsc": "Items of the Quickstart crate arrive in random condition.",
+    "gamesetcasprepared.delivery": "Delivery FX",
+    "gamesetcasprepared.deliverydsc": "A visual effect and a line of dialogue from the scientists that accompanies the appearance of the crate.",
     "gamesetcasprepared.repeat": "Menu every N layers",
     "gamesetcasprepared.repeatdsc": "Open the loadout menu again every N layers.",
     "gamesetcasprepared.repeatlayers": "Every N layers",
@@ -238,6 +240,13 @@
     "casprepared.update.missing": "CasPrepared {0} is out, but its download is missing. Get it from {1}",
     "casprepared.update.out.modmanager": "CasPrepared {0} is out. Update it in your mod manager.",
     "casprepared.update.out": "CasPrepared {0} is out (you have {1}).",
-    "casprepared.update.ready": "CasPrepared {0} is ready: restart the game to finish the update."
+    "casprepared.update.ready": "CasPrepared {0} is ready: restart the game to finish the update.",
+    "casprepared.delivery.first1": "Request received. Package sent.",
+    "casprepared.delivery.first2": "Subject {0} is calling and requested stuff. Send it to them",
+    "casprepared.delivery.first3": "Triangulating your position...",
+    "casprepared.delivery.first4": "Testing teleporter... sending their garbage.",
+    "casprepared.delivery.repeat1": "Subject {0} is alive. Accept their request.",
+    "casprepared.delivery.repeat2": "They're still breathing? Send them a motivational gift.",
+    "casprepared.delivery.repeat3": "Promising results. Let's give them a reward."
   }
 }
