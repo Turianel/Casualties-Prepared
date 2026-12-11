@@ -240,6 +240,7 @@ namespace CasPrepared
         public static string SpawnError => T("msg.spawnerror", "Error while spawning the loadout.");
         public static string CrateTooHeavy => T("msg.tooheavy", "The supply crate is far too heavy to lift.");
         public static string SettingsLockedRun => T("msg.locked.run", "Settings are locked during a run. Change them in the main menu.");
+        public static string SettingsLockedRules => T("msg.locked.rules", "Settings are locked: the rules of this run are set by the leaderboard.");
         public static string SettingsLockedCampaign => T("msg.locked.campaign", "Settings are locked during a running campaign. Change them in the main menu or enable sv_cheats.");
 
         /// <summary>Why a window closed (the host sends these in English).</summary>

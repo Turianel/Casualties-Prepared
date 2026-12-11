@@ -3,6 +3,8 @@
 #   tag v1.2.3   -> multiplayer build (CasPrepared)
 #   tag S-1.2.3  -> standalone build (CasPreparedStandalone)
 # Targets (Nexus file ids, Thunderstore names) come from release/packages.json.
+# Thunderstore: every version goes through a moderator review, so a release uploads there only when
+# thunderstore.auto_publish is true. Otherwise run this workflow by hand (Run workflow, targets = thunderstore).
 # Secrets: NEXUS (Nexus Mods API key), THUNDERSTORE (Thunderstore service account token).
 name: Publish to Nexus Mods and Thunderstore
 
@@ -78,6 +80,9 @@ jobs:
               "zip_old": f'{p["assembly"]}-{version}.zip',
               "ts_zip_old": f'{p["assembly"]}-{version}-thunderstore.zip',
               "title": f'{p["release_title"]} {version}',
+              # manual run: as asked; release: only with auto_publish
+              "thunderstore": str(os.environ["TARGETS"] in ("all", "thunderstore")
+                                  and (os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" or bool(ts.get("auto_publish")))).lower(),
           }
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               for k, v in out.items():
@@ -124,13 +129,17 @@ jobs:
           # mod-level changelog: only the multiplayer release writes it (the global v3 mod id is needed)
           changelog: ${{ steps.notes.outputs.changelog }}
 
+      - name: Thunderstore skipped
+        if: steps.pkg.outputs.thunderstore != 'true' && (env.TARGETS == 'all' || env.TARGETS == 'thunderstore')
+        run: echo "::notice::Thunderstore upload skipped (thunderstore.auto_publish is false). Run this workflow by hand with targets = thunderstore to upload ${{ env.TAG }}."
+
       - uses: actions/setup-dotnet@v4
-        if: env.TARGETS == 'all' || env.TARGETS == 'thunderstore'
+        if: steps.pkg.outputs.thunderstore == 'true'
         with:
           dotnet-version: 8.0.x
 
       - name: Upload to Thunderstore
-        if: env.TARGETS == 'all' || env.TARGETS == 'thunderstore'
+        if: steps.pkg.outputs.thunderstore == 'true'
         env:
           TCLI_AUTH_TOKEN: ${{ secrets.THUNDERSTORE }}
         run: |

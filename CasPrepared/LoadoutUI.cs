@@ -20,8 +20,10 @@ namespace CasPrepared
 
         public static bool IsOpen { get; private set; }
         /// <summary>A text field of the loadout window (search or preset name) has keyboard focus.</summary>
-        public static bool IsSearchFocused => _searchFocused || PresetPanel.NameFocused || RuleEditor.PriceFocused || RulesLibrary.NameFocused;
+        public static bool IsSearchFocused => IsOpen &&
+            (_searchFocused || PresetPanel.NameFocused || RuleEditor.PriceFocused || RulesLibrary.NameFocused);
         private static bool _searchFocused;
+        private static bool _dropFocus; // a field focused before closing must not keep the keyboard
         private static int _prunedVersion = -1;
 
         private static readonly Dictionary<string, int> Selected = new Dictionary<string, int>();
@@ -68,6 +70,7 @@ namespace CasPrepared
 
         public static void Close()
         {
+            if (IsOpen) _dropFocus = true;
             IsOpen = false;
             RuleEditor.Close();
             _searchFocused = false;
@@ -110,6 +113,14 @@ namespace CasPrepared
 
         public static void Draw()
         {
+            if (_dropFocus)
+            {
+                // right after closing: Unity swallows the menu key while the hidden field has focus
+                _dropFocus = false;
+                _searchFocused = false;
+                GUIUtility.keyboardControl = 0;
+                GUI.UnfocusWindow();
+            }
             if (!IsOpen) return;
             PixelSkin.Ensure();
             PlaceWindow();
@@ -229,32 +240,35 @@ namespace CasPrepared
         private static void DrawStatusStrip(float u, float mult)
         {
             GUILayout.BeginHorizontal(PixelSkin.Inset, GUILayout.Height(u * 1.7f));
+            // only the warning may take the free space: the captions would spread over the strip otherwise
+            var natural = GUILayout.ExpandWidth(false);
 
-            GUILayout.Label(Text.Prices, PixelSkin.Muted);
+            GUILayout.Label(Text.Prices, PixelSkin.Muted, natural);
             GUILayout.Label("x" + mult.ToString("0.##", CultureInfo.InvariantCulture),
-                Mathf.Approximately(mult, 1f) ? PixelSkin.Label : PixelSkin.Accent);
+                Mathf.Approximately(mult, 1f) ? PixelSkin.Label : PixelSkin.Accent, natural);
             GUILayout.Space(u);
 
 #if !STANDALONE // standalone has no time limit
-            GUILayout.Label(Text.Time, PixelSkin.Muted);
+            GUILayout.Label(Text.Time, PixelSkin.Muted, natural);
             if (LoadoutClient.HasTimeLimit)
             {
                 var secs = LoadoutClient.RemainingSeconds;
                 var t = TimeSpan.FromSeconds(secs);
                 GUILayout.Label($"{(int)t.TotalMinutes:00}:{t.Seconds:00}",
-                    secs < 20f ? PixelSkin.Danger : secs < 60f ? PixelSkin.Warning : PixelSkin.Label);
+                    secs < 20f ? PixelSkin.Danger : secs < 60f ? PixelSkin.Warning : PixelSkin.Label, natural);
             }
             else
             {
-                GUILayout.Label(Text.NoLimit, PixelSkin.Label);
+                GUILayout.Label(Text.NoLimit, PixelSkin.Label, natural);
             }
             GUILayout.Space(u);
 #endif
 
             float frac = RangeFraction;
-            GUILayout.Label(Text.Range, PixelSkin.Muted);
+            GUILayout.Label(Text.Range, PixelSkin.Muted, natural);
             GUILayout.Label($"{LoadoutClient.Distance:0.0}/{LoadoutClient.MaxDistance:0}",
-                frac > 0.85f ? PixelSkin.Danger : frac > RangeWarnFraction ? PixelSkin.Warning : PixelSkin.Label);
+                frac > 0.85f ? PixelSkin.Danger : frac > RangeWarnFraction ? PixelSkin.Warning : PixelSkin.Label, natural);
+            GUILayout.Space(u);
 
             if (frac > RangeWarnFraction) PixelSkin.FitLabel(Text.RangeWarning, PixelSkin.Danger, GUILayout.ExpandWidth(true));
             else GUILayout.FlexibleSpace();

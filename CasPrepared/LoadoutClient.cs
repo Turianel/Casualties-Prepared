@@ -33,7 +33,7 @@ namespace CasPrepared
         private static string _remoteRulesHash = string.Empty;
 
         /// <summary>Clients price and filter the list with the host's rules; host and offline use the local file.</summary>
-        public static ItemRules ActiveRules => Net.IsRunning && !Net.IsServer ? RemoteRules : ItemRulesStore.Local;
+        public static ItemRules ActiveRules => Net.IsRunning && !Net.IsServer ? RemoteRules : RunRules.Items;
         public static float StatusReceivedAt { get; private set; }
         public static bool BuyInFlight { get; private set; }
 
@@ -72,6 +72,8 @@ namespace CasPrepared
         public static int NextLayer => Status?.Value<int?>(P.KeyNextLayer) ?? 0;
         private static bool _quickstartAlerted;
         public static float Multiplier => Status?.Value<float?>(P.KeyMultiplier) ?? 1f;
+        public static int HostMaxPerItem => Status?.Value<int?>(P.KeyMaxPerItem) ?? LoadoutCatalog.DefaultMaxPerItem;
+        public static int HostMaxTotalItems => Status?.Value<int?>(P.KeyMaxTotalItems) ?? LoadoutCatalog.DefaultMaxTotalItems;
         public static float MaxDistance => Status?.Value<float?>(P.KeyMaxDistance) ?? 0f;
         public static float Distance => Status?.Value<float?>(P.KeyDistance) ?? 0f;
 
@@ -87,15 +89,25 @@ namespace CasPrepared
             }
         }
 
+        private static bool _wasClient;
+        /// <summary>Selection of a client who lost connection before buying; comes back with the menu.</summary>
+        private static Dictionary<string, int> _lostSelection;
+
         public static void Tick()
         {
             if (!Net.IsRunning)
             {
-                if (_wasRunning) ResetLocal();
+                if (_wasRunning)
+                {
+                    if (_wasClient && IsAvailable && LoadoutUI.HasSelection) _lostSelection = LoadoutUI.SelectionSnapshot();
+                    ResetLocal();
+                }
                 _wasRunning = false;
                 return;
             }
             _wasRunning = true;
+            _wasClient = !Net.IsServer;
+            RestoreSelection();
 
             if (!LoadoutServer.WorldReady()) return;
 
@@ -123,7 +135,18 @@ namespace CasPrepared
                 RequestStatus();
             }
 
-            if (Input.GetKeyDown(ModConfig.MenuKey.Value) && !LoadoutUI.IsSearchFocused) ToggleMenu();
+            if (MenuKey.Consume()) ToggleMenu();
+        }
+
+        private static void RestoreSelection()
+        {
+            if (_lostSelection == null || !HasStatus) return;
+            if (Net.IsServer || IsFinished || IsDisabled || LoadoutUI.HasSelection) _lostSelection = null;
+            else if (IsAvailable && LoadoutCatalog.IsLoaded)
+            {
+                LoadoutUI.LoadSelection(_lostSelection);
+                _lostSelection = null;
+            }
         }
 
         public static void ToggleMenu()
@@ -155,7 +178,7 @@ namespace CasPrepared
         {
             _statusInFlight = true;
             _statusSentAt = Time.realtimeSinceStartup;
-            var payload = new JObject { [P.KeyReady] = true, [P.KeyRulesHash] = Net.IsServer ? ItemRulesStore.Local.Hash : _remoteRulesHash,
+            var payload = new JObject { [P.KeyReady] = true, [P.KeyRulesHash] = Net.IsServer ? RunRules.Items.Hash : _remoteRulesHash,
                 [P.KeySpecimen] = WoundView.specimenId };
             if (!Send(P.StatusChannel, payload, OnStatus)) _statusInFlight = false;
         }

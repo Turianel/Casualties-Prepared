@@ -251,9 +251,30 @@ namespace CasPrepared
             }
             var folder = Path.Combine(Paths.PatcherPluginPath, "CasPrepared");
             var path = Path.Combine(folder, PatcherResource);
-            if (File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(data)) return;
+            bool exists = File.Exists(path);
+            if (exists && File.ReadAllBytes(path).SequenceEqual(data)) return;
             Directory.CreateDirectory(folder);
-            File.WriteAllBytes(path, data);
+            if (!exists)
+            {
+                File.WriteAllBytes(path, data);
+                return;
+            }
+            // BepInEx loaded the old patcher at startup and Windows keeps a loaded DLL locked for writing
+            // (IOException 1224). A loaded file can still be renamed: move it aside, write the new one in its
+            // place; the patcher deletes the ".old" file on the next start.
+            try
+            {
+                var old = path + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(path, old);
+                File.WriteAllBytes(path, data);
+            }
+            catch (Exception e)
+            {
+                // the patcher already on disk installs staged updates too: keep it, the update is not lost
+                Plugin.Logger.LogWarning("Could not refresh the updater patcher, the installed one is used: " + e.Message);
+                if (!File.Exists(path) && File.Exists(path + ".old")) File.Move(path + ".old", path);
+            }
         }
 
         private static void Set(State state, string message)

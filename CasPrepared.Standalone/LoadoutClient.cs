@@ -47,9 +47,9 @@ namespace CasPrepared
         public static bool IsAvailable => _pending;
         public static bool BuyInFlight => false;
         public static bool IsRepeat => _pending && _pendingRepeat;
-        public static int Budget => IsRepeat ? ModConfig.EffectiveRepeatBudget : ModConfig.Budget.Value;
-        public static float Multiplier => ModConfig.PriceMultiplier.Value;
-        public static float MaxDistance => ModConfig.MaxDistance.Value;
+        public static int Budget => IsRepeat ? RunRules.RepeatBudget : RunRules.Get(ModConfig.Budget);
+        public static float Multiplier => RunRules.Get(ModConfig.PriceMultiplier);
+        public static float MaxDistance => RunRules.Get(ModConfig.MaxDistance);
         public static float Distance { get; private set; }
 
         public static void Init()
@@ -67,9 +67,9 @@ namespace CasPrepared
         private static bool IsTutorial =>
             WorldGeneration.world != null && WorldGeneration.world.biomeOverride == WorldGeneration.OverrideSceneType.Tutorial;
 
-        private static string Tiles => ModConfig.MaxDistance.Value.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        private static string Tiles => RunRules.Get(ModConfig.MaxDistance).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
 
-        private static int CurrentLayer => WorldGeneration.world != null ? WorldGeneration.world.biomeDepth : 0;
+        private static int CurrentLayer => LayerCount.Total;
 
         public static void Tick()
         {
@@ -86,6 +86,7 @@ namespace CasPrepared
                 }
                 return;
             }
+            LayerCount.Observe(); // counts layers even while the menu is off
             // off, or Starter Kits gives the items this run
             if (!Interop.LoadoutInterop.CasPreparedGivesItems) return;
 
@@ -116,7 +117,7 @@ namespace CasPrepared
                 TryOpen(body);
             }
 
-            if (Input.GetKeyDown(ModConfig.MenuKey.Value) && !LoadoutUI.IsSearchFocused) ToggleMenu();
+            if (MenuKey.Consume()) ToggleMenu();
         }
 
         /// <summary>First look at a new run (Quickstart sets debugStartDepth in WorldGeneration.Awake).</summary>
@@ -126,33 +127,23 @@ namespace CasPrepared
             _runKnown = true;
             _startLayer = CurrentLayer;
             _quickstart = !SaveSystem.loadedRun && WorldGeneration.world.debugStartDepth > 0;
-            if (_quickstart) Plugin.Logger.LogInfo($"Run starts on layer {_startLayer + 1}: Quickstart rules apply.");
+            if (_quickstart) Plugin.Logger.LogInfo($"Run starts on layer {LayerCount.Number(_startLayer)}: Quickstart rules apply.");
         }
 
         // ---- layers ----
 
-        private static bool RepeatOn => ModConfig.RepeatEnabled.Value && ModConfig.RepeatEveryLayers.Value > 0;
-
-        private static bool IsRepeatLayer(int layer) =>
-            RepeatOn && layer > _startLayer && (layer - _startLayer) % ModConfig.RepeatEveryLayers.Value == 0;
-
         /// <summary>First repeat layer after <paramref name="layer"/>, or -1 when repeats are off.</summary>
-        private static int NextRepeatLayer(int layer)
-        {
-            if (!RepeatOn) return -1;
-            int n = ModConfig.RepeatEveryLayers.Value;
-            return _startLayer + (System.Math.Max(0, layer - _startLayer) / n + 1) * n;
-        }
+        private static int NextRepeatLayer(int layer) => LayerCount.NextRepeat(layer, _startLayer);
 
         private static void TryOpen(Body body)
         {
             if (!body.alive || WorldGeneration.world.generatingWorld) return;
             int layer = CurrentLayer;
             bool first = _record == RunState.None;
-            bool repeat = !first && _recordLayer < layer && IsRepeatLayer(layer);
+            bool repeat = !first && LayerCount.RepeatDue(_recordLayer, _startLayer, layer);
             if (!first && !repeat) return;
 
-            if (first && _quickstart && ModConfig.QuickstartCrate.Value)
+            if (first && _quickstart && RunRules.Get(ModConfig.QuickstartCrate))
             {
                 GiveQuickstart(body, layer);
                 return;
@@ -163,10 +154,10 @@ namespace CasPrepared
             _pendingLayer = layer;
             _origin = body.transform.position;
             Distance = 0f;
-            Plugin.Logger.LogInfo($"Loadout window opened on layer {layer + 1}" + (repeat ? " (repeat purchase)" : string.Empty) + $" at {_origin}.");
+            Plugin.Logger.LogInfo($"Loadout window opened on layer {LayerCount.Number(layer)}" + (repeat ? " (repeat purchase)" : string.Empty) + $" at {_origin}.");
             if (repeat)
             {
-                Alert(Text.F(Text.RepeatAvailableSolo, layer + 1, ModConfig.MenuKey.Value, Budget, Tiles));
+                Alert(Text.F(Text.RepeatAvailableSolo, LayerCount.Number(layer), ModConfig.MenuKey.Value, Budget, Tiles));
             }
             else
             {
@@ -177,10 +168,10 @@ namespace CasPrepared
 
         private static void GiveQuickstart(Body body, int layer)
         {
-            var order = LoadoutOrder.Random(ModConfig.Budget.Value, out var cost);
+            var order = LoadoutOrder.Random(RunRules.Get(ModConfig.Budget), out var cost);
             try
             {
-                bool random = ModConfig.QuickstartRandomCondition.Value;
+                bool random = RunRules.Get(ModConfig.QuickstartRandomCondition);
                 if (order.Count > 0) Delivery.Send(body, false, WoundView.specimenId, pos => LoadoutOrder.Spawn(pos, order, random));
             }
             catch (System.Exception e)
@@ -188,7 +179,8 @@ namespace CasPrepared
                 Plugin.Logger.LogError("Quickstart crate failed: " + e);
             }
             SetRecord(RunState.Used, layer, quickstart: true);
-            Plugin.Logger.LogInfo($"Quickstart crate: {order.Count} item type(s), cost {cost}/{ModConfig.Budget.Value}.");
+            if (order.Count > 0) LoadoutReport.Add("quickstart", true, RunRules.Get(ModConfig.Budget), cost, order);
+            Plugin.Logger.LogInfo($"Quickstart crate: {order.Count} item type(s), cost {cost}/{RunRules.Get(ModConfig.Budget)}.");
             Alert(Text.QuickstartCrate);
         }
 
@@ -204,7 +196,7 @@ namespace CasPrepared
         {
             if (!body.alive) return "died";
             Distance = Vector2.Distance(body.transform.position, _origin);
-            if (Distance > ModConfig.MaxDistance.Value) return "moved too far from spawn";
+            if (Distance > RunRules.Get(ModConfig.MaxDistance)) return "moved too far from spawn";
             return null;
         }
 
@@ -220,7 +212,7 @@ namespace CasPrepared
         private static string NextLayerNote()
         {
             var next = NextRepeatLayer(System.Math.Max(_recordLayer, CurrentLayer));
-            return next >= 0 ? " " + Text.F(Text.NextPurchase, next + 1) : string.Empty;
+            return next >= 0 ? " " + Text.F(Text.NextPurchase, LayerCount.Number(next)) : string.Empty;
         }
 
         public static void ToggleMenu()
@@ -240,10 +232,10 @@ namespace CasPrepared
                 LoadoutUI.OpenEditor();
                 return;
             }
-            Alert(!ModConfig.Enabled.Value ? Text.MenuTurnedOff
+            Alert(!RunRules.Get(ModConfig.Enabled) ? Text.MenuTurnedOff
                 : !Interop.LoadoutInterop.CasPreparedGivesItems ? Text.StarterKitsThisRun
                 : MultiplayerBridge.IsRunning ? Text.StandaloneInMultiplayer
-                : _record == RunState.Used ? (RepeatOn ? Text.AlreadyTaken : Text.AlreadyTakenRun) + NextLayerNote()
+                : _record == RunState.Used ? (LayerCount.RepeatOn ? Text.AlreadyTaken : Text.AlreadyTakenRun) + NextLayerNote()
                 : _record == RunState.Expired ? Text.WindowHasClosed + NextLayerNote()
                 : Text.NotAvailableYet);
         }
@@ -278,7 +270,7 @@ namespace CasPrepared
 
             try
             {
-                bool random = ModConfig.RandomCondition.Value;
+                bool random = RunRules.Get(ModConfig.RandomCondition);
                 Delivery.Send(body, _pendingRepeat, WoundView.specimenId, pos => LoadoutOrder.Spawn(pos, order, random));
             }
             catch (System.Exception e)
@@ -290,7 +282,8 @@ namespace CasPrepared
 
             _pending = false;
             SetRecord(RunState.Used, _pendingLayer);
-            Plugin.Logger.LogInfo($"Loadout received ({total} items, cost {cost}/{budget}) on layer {_pendingLayer + 1}.");
+            LoadoutReport.Add(_pendingRepeat ? "repeat" : "first", true, budget, cost, order);
+            Plugin.Logger.LogInfo($"Loadout received ({total} items, cost {cost}/{budget}) on layer {LayerCount.Number(_pendingLayer)}.");
             LoadoutUI.Close();
             LoadoutUI.ClearSelection();
             if (!Delivery.Enabled) Alert(Text.Delivered); // otherwise the Corporation's line says it
@@ -300,16 +293,16 @@ namespace CasPrepared
         {
             if (!WorldReady()) return "not in a run";
             if (IsTutorial) return "tutorial (mod inactive)";
-            if (!ModConfig.Enabled.Value) return "loadout menu is off";
+            if (!RunRules.Get(ModConfig.Enabled)) return "loadout menu is off";
             if (!Interop.LoadoutInterop.CasPreparedGivesItems) return "Starter Kits gives the items";
-            var layer = $"layer {CurrentLayer + 1}";
+            var layer = $"layer {LayerCount.Number(CurrentLayer)}";
             if (_pending)
                 return (_pendingRepeat ? "repeat purchase " : string.Empty) +
-                       $"available ({Distance:0.0}/{ModConfig.MaxDistance.Value:0} tiles from spawn), {layer}";
+                       $"available ({Distance:0.0}/{RunRules.Get(ModConfig.MaxDistance):0} tiles from spawn), {layer}";
             switch (_record)
             {
-                case RunState.Used: return (_recordQuickstart ? "quickstart crate given" : "loadout taken") + $" on layer {_recordLayer + 1}." + NextLayerNote();
-                case RunState.Expired: return $"window closed on layer {_recordLayer + 1}." + NextLayerNote();
+                case RunState.Used: return (_recordQuickstart ? "quickstart crate given" : "loadout taken") + $" on layer {LayerCount.Number(_recordLayer)}." + NextLayerNote();
+                case RunState.Expired: return $"window closed on layer {LayerCount.Number(_recordLayer)}." + NextLayerNote();
                 default: return "waiting for spawn, " + layer;
             }
         }
@@ -346,6 +339,7 @@ namespace CasPrepared
         public static void ResetLocal()
         {
             SetRecord(RunState.None, 0);
+            LayerCount.Reset();
             _runKnown = false;
             _startLayer = 0;
             _quickstart = false;
@@ -365,7 +359,7 @@ namespace CasPrepared
         private sealed class RunSaveProvider : ICustomSaveProvider
         {
             // 1: { state }
-            // 2: { state, layer, quick, startLayer, quickstart }
+            // 2: { state, layer, quick, startLayer, quickstart, layersTotal, layerDepth (since 1.4) }
             public int GetVersion() => 2;
 
             public JToken Capture()
@@ -376,6 +370,7 @@ namespace CasPrepared
                     : _record == RunState.Expired ? StateExpired
                     : null;
                 var data = new JObject { ["startLayer"] = _startLayer, ["quickstart"] = _quickstart };
+                LayerCount.Save(data);
                 if (state != null)
                 {
                     data["state"] = state;
@@ -391,6 +386,7 @@ namespace CasPrepared
                 _runKnown = true;
                 _startLayer = data.Value<int?>("startLayer") ?? 0; // 1.1 saves: runs started on the first layer
                 _quickstart = data.Value<bool?>("quickstart") ?? false;
+                LayerCount.Load(data);
                 var state = data.Value<string>("state");
                 var layer = data.Value<int?>("layer") ?? _startLayer;
                 if (state == StateUsed) SetRecord(RunState.Used, layer, data.Value<bool?>("quick") ?? false);

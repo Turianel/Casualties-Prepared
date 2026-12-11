@@ -19,7 +19,7 @@ namespace CasPrepared
         /// Returns null on success (order, cost and total filled) or an error message.
         /// </summary>
         public static string Build(IEnumerable<KeyValuePair<string, int>> items, out List<Line> order, out long cost, out int total)
-            => Build(items, ModConfig.Budget.Value, out order, out cost, out total);
+            => Build(items, RunRules.Get(ModConfig.Budget), out order, out cost, out total);
 
         /// <summary>Same check against another budget (repeat purchases have their own).</summary>
         public static string Build(IEnumerable<KeyValuePair<string, int>> items, int budget, out List<Line> order, out long cost, out int total)
@@ -29,7 +29,7 @@ namespace CasPrepared
             total = 0;
             if (items == null) return "Nothing selected.";
 
-            var mult = ModConfig.PriceMultiplier.Value;
+            var mult = RunRules.Get(ModConfig.PriceMultiplier);
             foreach (var pair in items)
             {
                 if (!LoadoutCatalog.TryGet(pair.Key, out var entry) || !LoadoutCatalog.IsSpawnable(entry.Id))
@@ -54,7 +54,7 @@ namespace CasPrepared
         /// </summary>
         public static List<Line> Random(int budget, out long cost)
         {
-            var mult = ModConfig.PriceMultiplier.Value;
+            var mult = RunRules.Get(ModConfig.PriceMultiplier);
             var pool = new List<CatalogEntry>();
             foreach (var e in LoadoutCatalog.Entries)
                 if (LoadoutCatalog.PriceOf(e, mult) > 0 && LoadoutCatalog.IsSpawnable(e.Id)) pool.Add(e);
@@ -106,7 +106,7 @@ namespace CasPrepared
         private const int MaxRandomItems = 40;
 
         /// <summary>Spawns the supply crate at the body's feet and loads the order into it.</summary>
-        public static void Spawn(Body body, List<Line> order) => Spawn(body, order, ModConfig.RandomCondition.Value);
+        public static void Spawn(Body body, List<Line> order) => Spawn(body, order, RunRules.Get(ModConfig.RandomCondition));
 
         public static void Spawn(Body body, List<Line> order, bool randomCondition) =>
             Spawn((Vector2)body.transform.position, order, randomCondition);

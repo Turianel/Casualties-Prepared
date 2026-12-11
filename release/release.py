@@ -7,12 +7,13 @@ CasPrepared release script (run locally: the build needs the game's assemblies).
 
 Steps:
   1. Checks: version matches Plugin.cs / .csproj, working tree is clean and pushed, tags are free.
-  2. Builds every package in Release (without copying into the game).
+  2. Builds every package in Release (without copying into the game), and once more without the
+     in-game updater for Thunderstore: mods with network access go through manual moderation there.
   3. Packages into release/out/<version>/:
        <Assembly>.zip                        GitHub / Nexus (folder for BepInEx/plugins); a fixed name, so
                                              releases/latest/download/<Assembly>.zip always points to the newest
        <Assembly>-<version>.zip              the same file under the old name (in-game updaters of 1.2.0-1.3.0 look for it)
-       <Assembly>-thunderstore.zip           Thunderstore (+ icon.png, manifest.json, README.md)
+       <Assembly>-thunderstore.zip           Thunderstore (+ icon.png, manifest.json, README.md; DLL without the updater)
   4. Creates one GitHub release per package (tags v<version> and S-<version>) with its zips.
      The multiplayer release is "latest" and also carries CasPreparedStandalone.zip, so both
      direct links in the README work.
@@ -87,23 +88,39 @@ def changelog_section(version):
     return m.group(1).strip() if m else None
 
 
-def build(pkg):
+# must not appear in the Thunderstore DLL (metadata names are UTF-8, string literals UTF-16)
+NETWORK_MARKERS = ["UnityWebRequest", "System.Net", "api.github.com", "CasPrepared.Updater"]
+
+
+def check_local_only(path):
+    data = open(path, "rb").read()
+    for marker in NETWORK_MARKERS:
+        if marker.encode("utf-8") in data or marker.encode("utf-16-le") in data:
+            fail(f"{os.path.relpath(path, ROOT)} contains {marker!r}: the Thunderstore build must not use the network")
+
+
+def build(pkg, thunderstore=False):
     cmd = ["dotnet", "build", pkg["project"], "-c", "Release", "-nologo", "-v", "q"]
+    if thunderstore:
+        cmd.append("-p:Thunderstore=true")
     if pkg["project"] == "CasPrepared":
         cmd.append("-p:DeployToGame=false")
     run(cmd)
-    out = os.path.join(ROOT, pkg["project"], "bin", "Release", "net48")
+    out = os.path.join(ROOT, pkg["project"], "bin", "Thunderstore" if thunderstore else "Release", "net48")
     files = [os.path.join(out, pkg["assembly"] + ".dll")]  # no .pdb: players do not need it
     for f in files:
         if not os.path.exists(f):
             fail("build output missing: " + f)
+        if thunderstore:
+            check_local_only(f)
     return files
 
 
-def package(pkg, cfg, version, files, outdir):
+def package(pkg, cfg, version, files, store_files, outdir):
     ts = cfg["thunderstore"]
     name = pkg["assembly"]
-    plugin_files = [(f"{name}/{os.path.basename(f)}", open(f, "rb").read()) for f in files]
+    plugin_files, store_plugin_files = (
+        [(f"{name}/{os.path.basename(f)}", open(f, "rb").read()) for f in group] for group in (files, store_files))
 
     plain = os.path.join(outdir, f"{name}.zip")
     with zipfile.ZipFile(plain, "w", zipfile.ZIP_DEFLATED) as z:
@@ -121,7 +138,7 @@ def package(pkg, cfg, version, files, outdir):
     }
     store = os.path.join(outdir, f"{name}-thunderstore.zip")
     with zipfile.ZipFile(store, "w", zipfile.ZIP_DEFLATED) as z:
-        for arc, data in plugin_files:
+        for arc, data in store_plugin_files:
             z.writestr(arc, data)
         z.writestr("icon.png", open(os.path.join(ROOT, ts["icon"]), "rb").read())
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
@@ -180,7 +197,7 @@ def main():
     assets = {}
     for key, pkg in packages.items():
         print(f"\n== {pkg['release_title']} {version}")
-        assets[key] = package(pkg, cfg, version, build(pkg), outdir)
+        assets[key] = package(pkg, cfg, version, build(pkg), build(pkg, thunderstore=True), outdir)
 
     if args.dry_run:
         print(f"\nDry run: packages are in {os.path.relpath(outdir, ROOT)}. Nothing was released.")
@@ -207,7 +224,7 @@ def main():
         latest = run([gh, "release", "view", "--json", "tagName", "-q", ".tagName"], capture=True).strip()
         if latest:
             run([gh, "release", "upload", latest, standalone_zip, "--clobber"])
-    print("\nReleases created. The publish workflow uploads them to Nexus Mods and Thunderstore:")
+    print("\nReleases created. The publish workflow uploads them to Nexus Mods (Thunderstore: run it by hand, targets = thunderstore):")
     print("  " + run([gh, "repo", "view", "--json", "url", "-q", ".url"], capture=True).strip() + "/actions")
 
 

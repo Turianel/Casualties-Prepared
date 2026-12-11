@@ -46,6 +46,8 @@
   },
   "thunderstore": {
     "namespace": "Turianel_mod_team",
+    "_auto_publish": "Every Thunderstore version needs a moderator review, so releases skip it; upload a chosen tag by hand: Actions > Publish > Run workflow, targets = thunderstore.",
+    "auto_publish": false,
     "website_url": "https://github.com/Turianel/Casualties-Prepared",
     "icon": "release/thunderstore/icon.png",
     "repository": "https://thunderstore.io",

@@ -16,7 +16,7 @@ namespace CasPrepared
     /// Tracks each player (by SteamID, falling back to name) from the moment their body first appears,
     /// enforces time window + distance limit, validates purchases and spawns the supply crate.
     /// Layers: the first purchase can happen on any layer; with "every N layers" on, another one opens
-    /// on every Nth layer below the campaign's start layer (own budget). A run that starts deeper
+    /// on every Nth layer (or the one a drill pod lands on, see LayerCount) below the campaign's start layer (own budget). A run that starts deeper
     /// (QoL Quickstart) gives every player a random crate instead of the first menu.
     /// </summary>
     internal static class LoadoutServer
@@ -38,6 +38,11 @@ namespace CasPrepared
             public ushort ClientId;
             public Vector2 Origin;
             public float StartTime;
+            public ScavPlayer Player;
+            /// <summary>When the player lost connection, -1 while connected. The timer stands still until they are back in the world.</summary>
+            public float AwaySince = -1f;
+            public bool Away => AwaySince >= 0f;
+            public float Elapsed => (Away ? AwaySince : Time.realtimeSinceStartup) - StartTime;
             public int Layer;
             public bool Repeat;
             public bool Granted; // opened by casprep giveloadout
@@ -106,21 +111,23 @@ namespace CasPrepared
             return WorldGeneration.world != null && WorldGeneration.world.worldExists;
         }
 
-        private static int CurrentLayer => WorldGeneration.world != null ? WorldGeneration.world.biomeDepth : 0;
+        private static int CurrentLayer => LayerCount.Total;
 
         public static void Tick()
         {
             // Records belong to the campaign (world/save), not to the server session - kept across sessions.
-            if (!Net.IsRunning || !Net.IsServer || !WorldReady() || !Enabled) return;
+            if (!Net.IsRunning || !Net.IsServer || !WorldReady()) return;
             if (Time.unscaledTime < _nextTick) return;
             _nextTick = Time.unscaledTime + 0.5f;
 
+            LayerCount.Observe(); // counts layers even while the menu is off
+            if (!Enabled) return;
             EnsureCampaign();
             if (!WorldGeneration.world.generatingWorld && _layer != CurrentLayer)
             {
-                // a new layer: windows of the previous one are gone
+                // a new layer: windows of the previous one are gone, except for players who lost connection
                 _layer = CurrentLayer;
-                foreach (var key in PendingByKey.Keys.ToList()) Expire(key, key, "went to another layer");
+                foreach (var key in PendingByKey.Where(p => !p.Value.Away).Select(p => p.Key).ToList()) Expire(key, key, "went to another layer");
             }
             TrackPlayers();
         }
@@ -132,11 +139,12 @@ namespace CasPrepared
         /// </summary>
         private static void EnsureCampaign()
         {
+            LayerCount.Observe();
             if (_campaignKnown) return;
             _campaignKnown = true;
             _startLayer = CurrentLayer;
             _quickstart = !SaveSystem.loadedRun && WorldGeneration.world.debugStartDepth > 0;
-            if (_quickstart) Plugin.Logger.LogInfo($"Run starts on layer {_startLayer + 1}: Quickstart rules apply.");
+            if (_quickstart) Plugin.Logger.LogInfo($"Run starts on layer {LayerCount.Number(_startLayer)}: Quickstart rules apply.");
         }
 
         private static void TrackPlayers()
@@ -151,51 +159,67 @@ namespace CasPrepared
                 // because during the loading screen the body sits at a temporary position.
                 if (!PendingByKey.TryGetValue(key, out var pending)) continue;
 
+                // a new connection (even if the old one was never seen dropping): wait for their "ready" request
+                if (!ReferenceEquals(pending.Player, plr)) MarkAway(key, pending);
+                pending.Player = plr;
                 pending.ClientId = plr.playerId.id;
+                if (pending.Away) continue;
                 var reason = Evaluate(pending, plr, out _, out _);
                 if (reason != null) Expire(key, plr.playerName, reason);
             }
 
-            // Leaving while the window is open burns the chance (prevents rejoin to reset it).
-            foreach (var key in PendingByKey.Keys.Where(k => !present.Contains(k)).ToList())
-                Expire(key, key, "left the game");
+            // Leaving pauses the window: a lost connection must not cost the loadout, and rejoining does not refill the timer.
+            foreach (var pair in PendingByKey)
+                if (!present.Contains(pair.Key)) MarkAway(pair.Key, pair.Value);
+        }
+
+        private static void MarkAway(string key, Pending pending)
+        {
+            if (pending.Away) return;
+            pending.AwaySince = Time.realtimeSinceStartup;
+            Plugin.Logger.LogInfo($"Loadout window paused for {key}: lost connection.");
+        }
+
+        /// <summary>A player who lost connection stands in the world again: the window goes on where it stopped.</summary>
+        private static void Resume(string key, Pending pending, ScavPlayer plr)
+        {
+            if (pending.Away) pending.StartTime += Time.realtimeSinceStartup - pending.AwaySince;
+            pending.AwaySince = -1f;
+            pending.Player = plr;
+            pending.ClientId = plr.playerId.id;
+            // Together puts a returning player at their last spot or next to another player, possibly far from
+            // the old spawn point or on another layer. They did not walk there, so the zone moves with them.
+            Vector2 pos = plr.body.transform.position;
+            if (pending.Layer != CurrentLayer || Vector2.Distance(pos, pending.Origin) > RunRules.Get(ModConfig.MaxDistance))
+                pending.Origin = pos;
+            pending.Layer = CurrentLayer;
+            Plugin.Logger.LogInfo($"Loadout window resumed for {plr.playerName} ({key}) at {pos}, {pending.Elapsed:0}s used.");
         }
 
         // ---- layers ----
 
-        private static bool RepeatOn => ModConfig.RepeatEnabled.Value && ModConfig.RepeatEveryLayers.Value > 0;
-
-        private static bool IsRepeatLayer(int layer) =>
-            RepeatOn && layer > _startLayer && (layer - _startLayer) % ModConfig.RepeatEveryLayers.Value == 0;
-
         /// <summary>First repeat layer after <paramref name="layer"/>, or -1 when repeats are off.</summary>
-        private static int NextRepeatLayer(int layer)
-        {
-            if (!RepeatOn) return -1;
-            int n = ModConfig.RepeatEveryLayers.Value;
-            int steps = Math.Max(0, layer - _startLayer) / n + 1;
-            return _startLayer + steps * n;
-        }
+        private static int NextRepeatLayer(int layer) => LayerCount.NextRepeat(layer, _startLayer);
 
         private static Offer OfferFor(string key, int layer)
         {
             if (!Records.TryGetValue(key, out var record)) return Offer.First;
-            return record.Layer < layer && IsRepeatLayer(layer) ? Offer.Repeat : Offer.None;
+            return LayerCount.RepeatDue(record.Layer, _startLayer, layer) ? Offer.Repeat : Offer.None;
         }
 
-        private static int BudgetOf(bool repeat) => repeat ? ModConfig.EffectiveRepeatBudget : ModConfig.Budget.Value;
+        private static int BudgetOf(bool repeat) => repeat ? RunRules.RepeatBudget : RunRules.Get(ModConfig.Budget);
 
         /// <summary>Returns null when the window is still valid, otherwise a human-readable reason.</summary>
         private static string Evaluate(Pending pending, ScavPlayer plr, out float remaining, out float distance)
         {
             distance = 0f;
-            if (ModConfig.WindowSeconds.Value <= 0)
+            if (RunRules.Get(ModConfig.WindowSeconds) <= 0)
             {
                 remaining = -1f; // no time limit
             }
             else
             {
-                remaining = ModConfig.WindowSeconds.Value - (Time.realtimeSinceStartup - pending.StartTime);
+                remaining = RunRules.Get(ModConfig.WindowSeconds) - pending.Elapsed;
                 if (remaining <= 0f) return "time ran out";
             }
 
@@ -205,7 +229,7 @@ namespace CasPrepared
             if (!body.alive) return "died";
 
             distance = Vector2.Distance(body.transform.position, pending.Origin);
-            if (distance > ModConfig.MaxDistance.Value) return "moved too far from spawn";
+            if (distance > RunRules.Get(ModConfig.MaxDistance)) return "moved too far from spawn";
             return null;
         }
 
@@ -232,14 +256,19 @@ namespace CasPrepared
         {
             var status = new JObject
             {
-                [P.KeyBudget] = ModConfig.Budget.Value,
-                [P.KeyMultiplier] = ModConfig.PriceMultiplier.Value,
-                [P.KeyMaxDistance] = ModConfig.MaxDistance.Value,
+                [P.KeyBudget] = RunRules.Get(ModConfig.Budget),
+                [P.KeyMultiplier] = RunRules.Get(ModConfig.PriceMultiplier),
+                [P.KeyMaxDistance] = RunRules.Get(ModConfig.MaxDistance),
                 [P.KeyProvider] = Interop.LoadoutInterop.LocalItemProvider,
-                [P.KeySkPhysical] = ModConfig.AllowStarterKitsPhysical.Value,
-                [P.KeyLayer] = CurrentLayer + 1,
+                [P.KeySkPhysical] = RunRules.Get(ModConfig.AllowStarterKitsPhysical),
+                [P.KeyLayer] = LayerCount.Number(CurrentLayer),
                 [P.KeyState] = P.StateWaiting
             };
+            if (RunRules.Active)
+            {
+                status[P.KeyMaxPerItem] = RunRules.MaxPerItem;
+                status[P.KeyMaxTotalItems] = RunRules.MaxTotalItems;
+            }
             if (!Enabled)
             {
                 status[P.KeyState] = P.StateDisabled;
@@ -250,6 +279,7 @@ namespace CasPrepared
             var key = KeyOf(plr);
             if (PendingByKey.TryGetValue(key, out var pending))
             {
+                if (pending.Away) return status; // still loading after a reconnect
                 var reason = Evaluate(pending, plr, out var remaining, out var distance);
                 if (reason != null)
                 {
@@ -279,7 +309,7 @@ namespace CasPrepared
         private static void AddNextLayer(JObject status, int fromLayer)
         {
             var next = NextRepeatLayer(fromLayer);
-            if (next >= 0) status[P.KeyNextLayer] = next + 1;
+            if (next >= 0) status[P.KeyNextLayer] = LayerCount.Number(next);
         }
 
         private static JToken HandleStatus(uint sender, JToken payload)
@@ -289,7 +319,7 @@ namespace CasPrepared
             RememberSpecimen(plr, payload);
             if (payload?.Value<bool?>(P.KeyReady) == true) TryOpenWindow(plr);
             var status = BuildStatus(plr);
-            var rules = ItemRulesStore.Local;
+            var rules = RunRules.Items;
             status[P.KeyRulesHash] = rules.Hash;
             if (payload?.Value<string>(P.KeyRulesHash) != rules.Hash) status[P.KeyRules] = rules.ToJson();
             return status;
@@ -305,12 +335,16 @@ namespace CasPrepared
             if (!WorldReady() || WorldGeneration.world.generatingWorld) return;
             EnsureCampaign();
             var key = KeyOf(plr);
-            if (PendingByKey.ContainsKey(key)) return;
+            if (PendingByKey.TryGetValue(key, out var open))
+            {
+                if (open.Away || !ReferenceEquals(open.Player, plr)) Resume(key, open, plr);
+                return;
+            }
             int layer = CurrentLayer;
             var offer = OfferFor(key, layer);
             if (offer == Offer.None) return;
 
-            if (offer == Offer.First && _quickstart && ModConfig.QuickstartCrate.Value)
+            if (offer == Offer.First && _quickstart && RunRules.Get(ModConfig.QuickstartCrate))
             {
                 GiveQuickstart(plr, key, layer);
                 return;
@@ -319,25 +353,27 @@ namespace CasPrepared
             PendingByKey[key] = new Pending
             {
                 ClientId = plr.playerId.id,
+                Player = plr,
                 Origin = plr.body.transform.position,
                 StartTime = Time.realtimeSinceStartup,
                 Layer = layer,
                 Repeat = offer == Offer.Repeat,
                 Granted = GrantedKeys.Remove(key)
             };
-            Plugin.Logger.LogInfo($"Loadout window opened for {plr.playerName} ({key}) on layer {layer + 1}" +
+            Plugin.Logger.LogInfo($"Loadout window opened for {plr.playerName} ({key}) on layer {LayerCount.Number(layer)}" +
                                   (offer == Offer.Repeat ? " (repeat purchase)" : string.Empty) + $" at {plr.body.transform.position}.");
         }
 
         /// <summary>Deeper start: a random crate worth the budget instead of the first menu.</summary>
         private static void GiveQuickstart(ScavPlayer plr, string key, int layer)
         {
-            var order = LoadoutOrder.Random(ModConfig.Budget.Value, out var cost);
-            bool random = ModConfig.QuickstartRandomCondition.Value;
+            var order = LoadoutOrder.Random(RunRules.Get(ModConfig.Budget), out var cost);
+            bool random = RunRules.Get(ModConfig.QuickstartRandomCondition);
             var owner = OwnerOf(plr);
             if (order.Count > 0) Delivery.Send(plr.body, false, SpecimenOf(key), pos => LoadoutOrder.Spawn(pos, order, random, owner.Color), owner);
             Records[key] = new Record { State = RecordState.Used, Layer = layer, Quickstart = true };
-            var msg = $"{plr.playerName} received a random Quickstart crate ({order.Sum(l => l.Count)} items, cost {cost}/{ModConfig.Budget.Value}).";
+            if (order.Count > 0) LoadoutReport.Add("quickstart", plr.IsLocal, RunRules.Get(ModConfig.Budget), cost, order);
+            var msg = $"{plr.playerName} received a random Quickstart crate ({order.Sum(l => l.Count)} items, cost {cost}/{RunRules.Get(ModConfig.Budget)}).";
             Plugin.Logger.LogInfo(msg);
             ConsoleScript.instance?.LogToConsole(msg);
         }
@@ -349,6 +385,7 @@ namespace CasPrepared
             Records.Clear();
             PendingByKey.Clear();
             GrantedKeys.Clear();
+            LayerCount.Reset();
             _campaignKnown = false;
             _startLayer = 0;
             _quickstart = false;
@@ -395,6 +432,7 @@ namespace CasPrepared
                     return record.State == RecordState.Used ? "Loadout already taken." : "Loadout window has closed.";
                 return "Loadout is not available yet.";
             }
+            if (pending.Away) return "Loadout is not available yet.";
 
             var reason = Evaluate(pending, plr, out _, out _);
             if (reason != null)
@@ -419,14 +457,15 @@ namespace CasPrepared
             var error = LoadoutOrder.Build(selection, budget, out var order, out var cost, out var total);
             if (error != null) return error;
 
-            bool random = ModConfig.RandomCondition.Value;
+            bool random = RunRules.Get(ModConfig.RandomCondition);
             var owner = OwnerOf(plr);
             Delivery.Send(plr.body, pending.Repeat || pending.Granted, SpecimenOf(key), pos => LoadoutOrder.Spawn(pos, order, random, owner.Color), owner);
 
             PendingByKey.Remove(key);
             Records[key] = new Record { State = RecordState.Used, Layer = pending.Layer };
+            LoadoutReport.Add(pending.Repeat ? "repeat" : "first", plr.IsLocal, budget, cost, order);
             var msg = $"{plr.playerName} received a loadout ({total} items, cost {cost}/{budget})" +
-                      (pending.Repeat ? $", repeat purchase on layer {pending.Layer + 1}." : ".");
+                      (pending.Repeat ? $", repeat purchase on layer {LayerCount.Number(pending.Layer)}." : ".");
             Plugin.Logger.LogInfo(msg);
             if (ConsoleScript.instance != null) ConsoleScript.instance.LogToConsole(msg);
             return null;
@@ -513,11 +552,11 @@ namespace CasPrepared
 
         public static IEnumerable<string> DescribePlayers()
         {
-            if (RepeatOn)
+            if (LayerCount.RepeatOn)
             {
                 var next = NextRepeatLayer(CurrentLayer);
-                yield return $"Layer {CurrentLayer + 1}; repeat purchases every {ModConfig.RepeatEveryLayers.Value} layer(s), " +
-                             $"next on layer {next + 1}, budget {ModConfig.EffectiveRepeatBudget}.";
+                yield return $"Layer {LayerCount.Number(CurrentLayer)}; repeat purchases every {RunRules.Get(ModConfig.RepeatEveryLayers)} layer(s), " +
+                             $"next on layer {LayerCount.Number(next)}, budget {RunRules.RepeatBudget}.";
             }
             foreach (var plr in ScavPlayer.AllPlayers.ToList())
             {
@@ -525,11 +564,11 @@ namespace CasPrepared
                 var key = KeyOf(plr);
                 string state;
                 if (PendingByKey.TryGetValue(key, out var p))
-                    state = (p.Repeat ? "repeat purchase " : string.Empty) +
-                            (ModConfig.WindowSeconds.Value <= 0 ? "available (no time limit)"
-                                : $"available ({Mathf.Max(0f, ModConfig.WindowSeconds.Value - (Time.realtimeSinceStartup - p.StartTime)):0}s left)");
+                    state = (p.Away ? "lost connection, paused: " : string.Empty) + (p.Repeat ? "repeat purchase " : string.Empty) +
+                            (RunRules.Get(ModConfig.WindowSeconds) <= 0 ? "available (no time limit)"
+                                : $"available ({Mathf.Max(0f, RunRules.Get(ModConfig.WindowSeconds) - p.Elapsed):0}s left)");
                 else if (Records.TryGetValue(key, out var rec))
-                    state = (rec.Quickstart ? "quickstart crate" : rec.State.ToString().ToLowerInvariant()) + $" on layer {rec.Layer + 1}";
+                    state = (rec.Quickstart ? "quickstart crate" : rec.State.ToString().ToLowerInvariant()) + $" on layer {LayerCount.Number(rec.Layer)}";
                 else state = "waiting for spawn";
                 yield return $"{plr.playerName} [{key}] - {state}";
             }
@@ -571,7 +610,7 @@ namespace CasPrepared
         private sealed class PlayersSaveProvider : ICustomSaveProvider
         {
             // 1: { players: { key: "used" | "expired" } }
-            // 2: { startLayer, quickstart, players: { key: { state, layer, quick } } }
+            // 2: { startLayer, quickstart, layersTotal, layerDepth (since 1.4), players: { key: { state, layer, quick } } }
             public int GetVersion() => 2;
 
             public JToken Capture()
@@ -586,14 +625,18 @@ namespace CasPrepared
                         ["quick"] = pair.Value.Quickstart
                     };
                 // A window still open at save time counts as spent: reloading must not grant a fresh one.
+                // Players who lost connection keep their chance.
                 foreach (var pair in PendingByKey)
-                    players[pair.Key] = new JObject { ["state"] = P.StateExpired, ["layer"] = pair.Value.Layer };
-                return new JObject
+                    if (!pair.Value.Away)
+                        players[pair.Key] = new JObject { ["state"] = P.StateExpired, ["layer"] = pair.Value.Layer };
+                var data = new JObject
                 {
                     ["startLayer"] = _startLayer,
                     ["quickstart"] = _quickstart,
                     ["players"] = players
                 };
+                LayerCount.Save(data);
+                return data;
             }
 
             public void Restore(JToken payload, int version, SaveRestoreContext context)
@@ -605,15 +648,17 @@ namespace CasPrepared
                 _campaignKnown = true;
                 _startLayer = root.Value<int?>("startLayer") ?? 0; // 1.1 saves: campaigns started on the first layer
                 _quickstart = root.Value<bool?>("quickstart") ?? false;
+                LayerCount.Load(root);
                 if (!(root["players"] is JObject players)) return;
                 foreach (var prop in players.Properties())
                 {
                     var record = ReadRecord(prop.Value);
                     if (record == null) continue;
+                    // open in this session (a save read mid-run, e.g. for a rejoining player): the live window is newer
+                    if (PendingByKey.ContainsKey(prop.Name)) continue;
                     if (!Records.TryGetValue(prop.Name, out var existing) || existing.Layer < record.Layer ||
                         (existing.Layer == record.Layer && existing.State != RecordState.Used))
                         Records[prop.Name] = record;
-                    PendingByKey.Remove(prop.Name);
                 }
                 Plugin.Logger.LogInfo($"Restored loadout records for {Records.Count} player(s), campaign start layer {_startLayer + 1}.");
             }

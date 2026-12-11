@@ -3,6 +3,16 @@
 Release notes for both builds. `release/release.py <version>` uses the `## <version>` section
 as the GitHub release notes and the Nexus Mods changelog.
 
+## 1.4.0
+
+- Purchase icon: while a purchase is available and the menu is closed, a pulsing icon with the menu key sits in a screen corner. It turns red when time or distance runs out. Can be turned off or moved in the settings.
+- Multiplayer: losing connection no longer burns your loadout. The timer stops until you are back, and your selection is kept.
+- Every N layers now counts real layers: it works in Endless after the first loop, and a drill pod that skips the purchase layer still gives the purchase.
+- Daily Seeds: seeded runs use the leaderboard's loadout rules (budget, prices, items) and lock the settings. Cosmetic settings stay yours.
+- The Thunderstore version has no in-game updater: your mod manager updates it.
+- Fix: the menu key sometimes stopped opening the menu after closing it from the search field.
+- Fix: the status line in the menu stretched when the distance warning appeared.
+
 ## 1.3.1
 
 - Fix: updating from the game did not install when CasPrepared.dll sits directly in BepInEx/plugins (without its own folder). Such installs need this version installed by hand once.

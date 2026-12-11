@@ -102,7 +102,7 @@ namespace CasPrepared
             _nextLookup = Time.unscaledTime + 0.5f; // let a client's copy settle where the host's is
         }
 
-        private static float Lifetime => Mathf.Max(1f, ModConfig.CrateLifetimeSeconds.Value);
+        private static float Lifetime => Mathf.Max(1f, RunRules.Get(ModConfig.CrateLifetimeSeconds));
 
         private void Update()
         {

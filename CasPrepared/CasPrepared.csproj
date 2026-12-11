@@ -4,7 +4,7 @@
     <AssemblyName>$(ProjectName)</AssemblyName>
     <RootNamespace>CasPrepared</RootNamespace>
     <Product>CasPrepared - multiplayer spawn loadouts</Product>
-    <Version>1.3.1</Version>
+    <Version>1.4.0</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -13,6 +13,14 @@
       https://nuget.bepinex.dev/v3/index.json;
       https://nuget.samboy.dev/v3/index.json
     </RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <!-- dotnet build -p:Thunderstore=true: no in-game updater, so nothing in the DLL uses the network
+       (Thunderstore moderates such mods by hand; mod managers update the mod there). -->
+  <PropertyGroup Condition="'$(Thunderstore)' == 'true'">
+    <DefineConstants>$(DefineConstants);NO_UPDATER</DefineConstants>
+    <OutputPath>bin\Thunderstore\</OutputPath>
+    <IntermediateOutputPath>obj\Thunderstore\</IntermediateOutputPath>
   </PropertyGroup>
 
   <Import Project="../vars.targets" />
@@ -76,14 +84,18 @@
   </Target>
 
   <!-- Copies the build into the game. The release script turns it off: dotnet build -p:DeployToGame=false -->
-  <Target Name="CopyToPlugins" AfterTargets="AfterBuild" Condition="'$(DeployToGame)' != 'false'">
+  <Target Name="CopyToPlugins" AfterTargets="AfterBuild" Condition="'$(DeployToGame)' != 'false' and '$(Thunderstore)' != 'true'">
     <MakeDir Directories="$(BepInExDir)/plugins/$(ProjectName)" />
     <Copy SourceFiles="$(OutDir)$(ProjectName).dll;$(OutDir)$(ProjectName).pdb" DestinationFolder="$(BepInExDir)/plugins/$(ProjectName)" />
   </Target>
   <!-- In-game updater: the preloader patcher is built first and embedded; written to BepInEx/patchers on update. -->
-  <ItemGroup>
+  <ItemGroup Condition="'$(Thunderstore)' != 'true'">
     <ProjectReference Include="..\CasPrepared.Updater\CasPrepared.Updater.csproj" ReferenceOutputAssembly="false" Private="false" />
     <EmbeddedResource Include="..\CasPrepared.Updater\bin\$(Configuration)\net48\CasPrepared.Updater.dll" LogicalName="CasPrepared.Updater.dll" Link="CasPrepared.Updater.dll" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Thunderstore)' == 'true'">
+    <Compile Remove="Updater.cs" />
   </ItemGroup>
 
   <!-- Translations (CUCoreLib finds "<language>.json" resources). EN.template.json is the key list for translators. -->

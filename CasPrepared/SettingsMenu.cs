@@ -53,6 +53,15 @@ namespace CasPrepared
             Int("cratetime", "Crate lifetime (s)", "Supply crate lifetime. When it breaks, its contents drop on the floor.",
                 ModConfig.CrateLifetimeSeconds, 10, 86400);
             Key("menukey", "Menu key", "Key that opens and closes the loadout menu.", ModConfig.MenuKey);
+            // personal preferences, never locked
+            Bool("hudicon", "Purchase icon", "Pulsing icon on the screen while a purchase is available and the menu is closed.",
+                ModConfig.HudIconEnabled, lockable: false);
+            Dropdown("hudcorner", "Purchase icon corner", "Screen corner of the purchase icon.", ModConfig.HudIconCorner,
+                new[]
+                {
+                    new ModDropdownChoice("topright", "Top right"), new ModDropdownChoice("topleft", "Top left"),
+                    new ModDropdownChoice("bottomright", "Bottom right"), new ModDropdownChoice("bottomleft", "Bottom left")
+                }, lockable: false);
 
             // ---- random condition ----
             Bool("randomcondition", "Random item condition", "Purchased items arrive worn, sometimes wet, with magazines and bottles partly filled.",
@@ -87,9 +96,11 @@ namespace CasPrepared
                 "Only with Starter Kits 1.2.0 or newer: let it apply traits, body and skills while CasPrepared gives the items.",
                 ModConfig.AllowStarterKitsPhysical);
 
+#if !NO_UPDATER
             // ---- updates (personal preference, never locked) ----
             Bool("checkupdates", "Check for updates", "Look for a new CasPrepared release on GitHub when the game starts.",
                 ModConfig.CheckForUpdates, lockable: false);
+#endif
         }
 
         // ---- row builders ----
@@ -134,12 +145,12 @@ namespace CasPrepared
         }
 
         private static void Dropdown<TEnum>(string key, string label, string description, ConfigEntry<TEnum> entry,
-            ModDropdownChoice[] choices) where TEnum : struct, Enum
+            ModDropdownChoice[] choices, bool lockable = true) where TEnum : struct, Enum
         {
             var id = Prefix + key;
             ModOptionsRegistry.Register(ModOptionDefinition.Dropdown(id, label, description, Tab,
                     Mathf.Clamp(Convert.ToInt32(entry.Value), 0, choices.Length - 1), choices,
-                    v => FromMenu(id, entry, (TEnum)Enum.ToObject(typeof(TEnum), v), true))
+                    v => FromMenu(id, entry, (TEnum)Enum.ToObject(typeof(TEnum), v), lockable))
                 .LocalOnly());
             entry.SettingChanged += (s, e) => ToMenu(id, Convert.ToInt32(entry.Value));
         }

@@ -47,6 +47,7 @@ namespace CasPrepared
         {
             get
             {
+                if (RunRules.Active) return false;
 #if STANDALONE
                 if (InSandbox) return true;
                 return WorldGeneration.world != null && SteamManager.disableAchievements;
@@ -62,6 +63,7 @@ namespace CasPrepared
         {
             get
             {
+                if (RunRules.Active) return Text.SettingsLockedRules;
 #if STANDALONE
                 return Text.EditorLockedSolo;
 #else
@@ -99,7 +101,7 @@ namespace CasPrepared
         public static void Tick()
         {
             if (Active && !CanEdit) Close();
-            if (!InSandbox || LoadoutUI.IsSearchFocused || !Input.GetKeyDown(ModConfig.MenuKey.Value)) return;
+            if (!InSandbox || !MenuKey.Consume()) return;
             if (LoadoutUI.IsOpen) LoadoutUI.Close();
             else LoadoutUI.OpenEditor();
         }

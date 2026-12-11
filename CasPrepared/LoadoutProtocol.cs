@@ -51,5 +51,8 @@ namespace CasPrepared
         // and in the buy answer whether the crate comes by teleport (the client then skips its own alert)
         public const string KeySpecimen = "specimen";
         public const string KeyDelivery = "delivery";
+        // 1.4 (optional): amount limits, sent only while another mod's run rules are in force
+        public const string KeyMaxPerItem = "maxPerItem";
+        public const string KeyMaxTotalItems = "maxTotalItems";
     }
 }

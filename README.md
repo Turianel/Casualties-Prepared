@@ -24,9 +24,12 @@ Addon for **CU** multiplayer mod (**Casualties: Together**). After spawning, eac
 - **Settings menu.** Every setting has a row in the game's settings menu, on the CasPrepared tab. The console and the config file still work and stay in sync with it.
 - **Random item condition** (off by default). Items arrive worn, sometimes wet, with magazines, guns and bottles partly filled. Ranges are set in percent.
 - **Quickstart support.** A run that starts deeper than the first layer (QoL Unknown's Quickstart) skips the menu: every player gets a crate of random items worth the budget at their feet, in random condition by default. QoL's own kit stays.
-- **Every N layers** (off by default). The menu opens again every N layers (default 3) with its own budget. A notice appears right after spawning on such a layer.
+- **Every N layers** (off by default). The menu opens again every N layers (default 3) with its own budget. Layers are counted through Endless loops, and a drill pod that skips the purchase layer still gives the purchase. A notice appears right after spawning on such a layer.
 - **Teleport delivery.** The Corporation answers the request with a voice line at the drop point (only the caller sees it), then the crate is teleported in with sound, lightning, distortion and a flash. In multiplayer the crate's screen and light take the owner's player colour. Can be turned off in the settings.
-- **Updates from the game.** CasPrepared checks GitHub for a new release and shows a notice in the main menu. UPDATE downloads it, and it is installed on the next start. Installs managed by a mod manager are told to update there.
+- **Purchase icon.** While a purchase is available and the menu is closed, a pulsing icon with the menu key sits in a screen corner. It turns red when time or distance runs out.
+- **Reconnects.** A player who loses connection keeps their purchase: the timer stops until they are back in the world.
+- **Daily Seeds.** In seeded runs the leaderboard sets the loadout rules (budget, prices, items) and the settings are locked. Cosmetic settings stay the player's own.
+- **Updates from the game** (GitHub and Nexus downloads only). CasPrepared checks GitHub for a new release and shows a notice in the main menu. UPDATE downloads it, and it is installed on the next start. The Thunderstore version has no updater and no network access: the mod manager updates it.
 
 - **Same version everywhere.** The host and every player need the same CasPrepared version (1.2 does not work with 1.1). A player with another version sees the host as having no mod.
 
@@ -116,7 +119,7 @@ Settings are stored in `BepInEx/config/com.casprepared.standalone.cfg`, item rul
 1. Bump the version in `Plugin.cs` and the `.csproj` of both builds, add a `## <version>` section to `CHANGELOG.md`, commit and push.
 2. Run `python release/release.py <version>` (add `--only multiplayer` or `--only standalone` for one build, `--dry-run` to only build and package).
 3. The script builds both projects, packages the zips into `release/out/<version>/` and creates the GitHub releases `v<version>` and `S-<version>`. The zips have fixed names (`CasPrepared.zip`, `CasPreparedStandalone.zip`), so the download links above stay valid; the `v` release also carries `CasPreparedStandalone.zip`, and every release keeps a copy named `<Assembly>-<version>.zip` for the in-game updater of 1.2.0 - 1.3.0.
-4. `.github/workflows/publish.yml` then uploads each release to Nexus Mods and Thunderstore (secrets `NEXUS` and `THUNDERSTORE`).
+4. `.github/workflows/publish.yml` then uploads each release to Nexus Mods (secret `NEXUS`). Thunderstore reviews every version by hand, so it is uploaded only on request: Actions > Publish > Run workflow with the tag and targets = thunderstore (secret `THUNDERSTORE`).
 
 ## License
 MIT, see [LICENSE](LICENSE).

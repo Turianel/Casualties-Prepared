@@ -25,6 +25,17 @@ namespace CasPrepared.Updater
 
         public static void Initialize()
         {
+            // the previous patcher, moved aside by the mod because it was locked while the game ran
+            try
+            {
+                var old = Path.Combine(Path.Combine(Paths.PatcherPluginPath, "CasPrepared"), "CasPrepared.Updater.dll.old");
+                if (File.Exists(old)) File.Delete(old);
+            }
+            catch (Exception e)
+            {
+                Log.LogWarning("Could not delete the old updater patcher: " + e.Message);
+            }
+
             var root = Path.Combine(Paths.CachePath, "CasPreparedUpdate");
             if (!Directory.Exists(root)) return;
             foreach (var staged in Directory.GetDirectories(root))

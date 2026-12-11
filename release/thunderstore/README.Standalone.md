@@ -21,8 +21,9 @@ Do not install it together with the multiplayer version of CasPrepared: remove /
 * Item list editor. EDIT in the loadout window (sandbox, or a run after using cheats): hide and show items, set prices, add items, hide everything, import and export lists.
 * Settings menu. Every setting has a row in the game's settings menu (CasPrepared tab).
 * Random item condition (optional), Quickstart support (random crate when the run starts deeper), and a new purchase every N layers (optional).
+* Purchase icon. A pulsing icon with the menu key while a purchase is available.
+* Daily Seeds. In seeded runs the leaderboard sets the loadout rules.
 * Teleport delivery. The Corporation answers your request with a voice line and teleports the crate in.
-* Updates. A notice in the main menu when a new version is out.
 * Supply crate. Items arrive in a temporary crate that cannot be carried or worn. It decays after 5 minutes by default, and its contents drop on the floor.
 * Once per run. The record is saved with the run, so reloading does not give a second loadout.
 * Spawn window. No time limit: the menu closes when you move too far from the spawn point or die.
@@ -51,7 +52,6 @@ All commands go through one console command: casprep \[command] \[value]. Tab co
 |casprep removeitem \[item]|Remove an added item|
 |casprep items|List custom prices, hidden and added items|
 |casprep fx \[first/repeat]|Preview the teleport delivery (needs cheats)|
-|casprep update \[check/install]|Look for a new release, or download and install it|
 |casprep provider \[casprepared/starterkits]|With Starter Kits installed: which mod gives the starting items|
 |casprep skphysical \[on/off]|With Starter Kits installed: let it apply traits and body while CasPrepared gives the items|
 

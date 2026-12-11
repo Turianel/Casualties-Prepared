@@ -22,25 +22,25 @@ namespace CasPrepared
             var liquid = go.GetComponent<WaterContainerItem>();
             if (liquid != null && liquid.stack != null && liquid.stack.Count > 0)
             {
-                float fill = Roll(ModConfig.FillMinPercent.Value, ModConfig.FillMaxPercent.Value);
+                float fill = Roll(RunRules.Get(ModConfig.FillMinPercent), RunRules.Get(ModConfig.FillMaxPercent));
                 float drain = liquid.CurrentTotal * (1f - fill);
                 if (drain > 0f) liquid.Drain(liquid.CalculateDrain(drain));
             }
             else if (item != null && liquid == null)
             {
                 // never 0: some items break at zero condition
-                item.condition = Mathf.Max(0.01f, Roll(ModConfig.ConditionMinPercent.Value, ModConfig.ConditionMaxPercent.Value));
+                item.condition = Mathf.Max(0.01f, Roll(RunRules.Get(ModConfig.ConditionMinPercent), RunRules.Get(ModConfig.ConditionMaxPercent)));
             }
 
             var ammo = go.GetComponent<AmmoScript>();
             if (ammo != null && ammo.itemType == AmmoScript.AmmoItemType.Magazine && ammo.maxRounds > 0)
-                ammo.rounds = Mathf.RoundToInt(ammo.maxRounds * Roll(ModConfig.FillMinPercent.Value, ModConfig.FillMaxPercent.Value));
+                ammo.rounds = Mathf.RoundToInt(ammo.maxRounds * Roll(RunRules.Get(ModConfig.FillMinPercent), RunRules.Get(ModConfig.FillMaxPercent)));
 
             var gun = go.GetComponent<GunScript>();
             if (gun != null && gun.roundsInMag > 0)
-                gun.roundsInMag = Mathf.RoundToInt(gun.roundsInMag * Roll(ModConfig.FillMinPercent.Value, ModConfig.FillMaxPercent.Value));
+                gun.roundsInMag = Mathf.RoundToInt(gun.roundsInMag * Roll(RunRules.Get(ModConfig.FillMinPercent), RunRules.Get(ModConfig.FillMaxPercent)));
 
-            if (item != null && Random.value * 100f < ModConfig.WetChancePercent.Value)
+            if (item != null && Random.value * 100f < RunRules.Get(ModConfig.WetChancePercent))
                 PendingWet.Add((item, Time.frameCount));
         }
 

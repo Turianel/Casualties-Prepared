@@ -10,7 +10,7 @@ namespace CasPrepared.Interop
     /// <summary>
     /// Public contract for other mods (agreed with Starter Kits, mcshooturface.casualtiesunknown.starterkits).
     /// Found by reflection by full type name in either build (CasPrepared.dll / CasPreparedStandalone.dll),
-    /// so neither mod depends on the other. Read-only: properties have no side effects.
+    /// so neither mod depends on the other. Properties have no side effects.
     ///
     /// ItemProvider - who hands out the starting ITEMS in the current run/session:
     ///   "none"        CasPrepared is not active (turned off, or the multiplayer host has no CasPrepared 1.1+).
@@ -25,7 +25,7 @@ namespace CasPrepared.Interop
     /// </summary>
     public static class LoadoutInterop
     {
-        public const int ApiVersion = 1;
+        public const int ApiVersion = 2;
 
         public const string ProviderNone = "none";
         public const string ProviderPending = "pending";
@@ -36,6 +36,32 @@ namespace CasPrepared.Interop
 
         /// <summary>First Starter Kits version that reads this contract. Older ones step aside whenever CasPrepared is installed.</summary>
         public static readonly System.Version StarterKitsMinVersion = new System.Version(1, 2, 0);
+
+        // ---- API v2: rules for one run (Daily Seeds). Strings only, so callers need no shared types. ----
+
+        /// <summary>
+        /// Rules for the current / next run, in memory only: they replace the player's settings without changing them.
+        /// Call it before the run starts; they survive the world load and are dropped by ClearRunRules or, as a
+        /// safety net, when the game is back in the main menu after a run. In multiplayer: call it on the host.
+        /// Returns false with a reason, and applies nothing, for malformed or unsupported rules.
+        /// JSON keys are listed in RunRules.cs; only "version": 1 is required, missing ones take CasPrepared's defaults.
+        /// </summary>
+        public static bool SetRunRules(string rulesJson, out string error) => global::CasPrepared.RunRules.TrySet(rulesJson, out error);
+
+        /// <summary>Back to the player's own settings.</summary>
+        public static void ClearRunRules() => global::CasPrepared.RunRules.Clear();
+
+        /// <summary>Hash of the rules in force (defaults included), or null. Read it after SetRunRules and compare later.</summary>
+        public static string RunRulesHash => global::CasPrepared.RunRules.Hash;
+
+        /// <summary>Loadouts handed out on this machine since the game started (host: to every player).</summary>
+        public static int DeliveredCount => global::CasPrepared.LoadoutReport.Count;
+
+        /// <summary>The latest one as JSON: rulesHash, kind, local, layer, budget, cost, items. Null when none.</summary>
+        public static string LastDeliveredJson => DeliveredJson(DeliveredCount - 1);
+
+        /// <summary>One of them by index (0 .. DeliveredCount - 1), or null.</summary>
+        public static string DeliveredJson(int index) => global::CasPrepared.LoadoutReport.At(index);
 
         private static bool? _starterKitsInstalled;
 
@@ -85,7 +111,7 @@ namespace CasPrepared.Interop
                 if (!Net.IsRunning) return true;
                 if (!Net.IsServer) return global::CasPrepared.LoadoutClient.HostAllowsStarterKitsPhysical;
 #endif
-                return global::CasPrepared.ModConfig.AllowStarterKitsPhysical.Value;
+                return global::CasPrepared.RunRules.Get(global::CasPrepared.ModConfig.AllowStarterKitsPhysical);
             }
         }
 
@@ -94,8 +120,8 @@ namespace CasPrepared.Interop
         {
             get
             {
-                if (!global::CasPrepared.ModConfig.Enabled.Value) return ProviderNone;
-                if (StarterKitsInstalled && global::CasPrepared.ModConfig.ItemProvider.Value == global::CasPrepared.ItemProviderChoice.StarterKits)
+                if (!global::CasPrepared.RunRules.Get(global::CasPrepared.ModConfig.Enabled)) return ProviderNone;
+                if (StarterKitsInstalled && global::CasPrepared.RunRules.Get(global::CasPrepared.ModConfig.ItemProvider) == global::CasPrepared.ItemProviderChoice.StarterKits)
                     return ProviderStarterKits;
                 return ProviderCasPrepared;
             }

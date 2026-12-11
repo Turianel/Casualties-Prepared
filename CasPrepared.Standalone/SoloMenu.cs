@@ -14,7 +14,7 @@ namespace CasPrepared
 
         public static void Draw()
         {
-            if (WorldGeneration.world != null) return;
+            if (WorldGeneration.world != null || RunRules.Active) return;
             var pre = PreRunScript.instance;
             if (pre == null) return;
 

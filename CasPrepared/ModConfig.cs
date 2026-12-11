@@ -8,6 +8,7 @@ namespace CasPrepared
 
     /// <summary>
     /// Host-side tuning values. Only the host's values matter: clients receive them with every status reply.
+    /// Gameplay code reads them through RunRules.Get, so the rules of a seeded run can replace them.
     /// Changed through the in-game console (see LoadoutCommands) and persisted in the BepInEx config file.
     /// </summary>
     internal static class ModConfig
@@ -42,10 +43,13 @@ namespace CasPrepared
         public static ConfigEntry<int> RepeatEveryLayers;
         public static ConfigEntry<int> RepeatBudget;
 
-        public static ConfigEntry<bool> CheckForUpdates;
+        // HUD icon while a purchase is available
+        public static ConfigEntry<bool> HudIconEnabled;
+        public static ConfigEntry<HudCorner> HudIconCorner;
 
-        /// <summary>Budget of a repeat purchase (0 in the config = same as the main budget).</summary>
-        public static int EffectiveRepeatBudget => RepeatBudget.Value > 0 ? RepeatBudget.Value : Budget.Value;
+#if !NO_UPDATER
+        public static ConfigEntry<bool> CheckForUpdates;
+#endif
 
 #if STANDALONE
         private const string Section = "Loadout";
@@ -126,8 +130,14 @@ namespace CasPrepared
             RepeatBudget = cfg.Bind(repeat, "Budget", 0,
                 new ConfigDescription("Budget of a repeat purchase. 0 = same as the main budget.", new AcceptableValueRange<int>(0, 1000000)));
 
+            HudIconEnabled = cfg.Bind("Hud", "Icon", true,
+                "Show a pulsing icon with the menu key while a purchase is available and the menu is closed.");
+            HudIconCorner = cfg.Bind("Hud", "IconCorner", HudCorner.TopRight, "Screen corner of that icon.");
+
+#if !NO_UPDATER
             CheckForUpdates = cfg.Bind("Updates", "CheckOnStart", true,
                 "Look for a new CasPrepared release on GitHub when the game starts.");
+#endif
         }
 
         private static ConfigDescription Percent(string text) =>

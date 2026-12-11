@@ -51,11 +51,13 @@ namespace CasPrepared
     /// </summary>
     internal static class LoadoutCatalog
     {
-        public const int MaxPerItem = 50;
-        public const int MaxTotalItems = 200;
+        public const int DefaultMaxPerItem = 50;
+        public const int DefaultMaxTotalItems = 200;
+        public static int MaxPerItem => RunRules.MaxPerItem;
+        public static int MaxTotalItems => RunRules.MaxTotalItems;
 
         /// <summary>Rules to apply. Multiplayer clients switch this to the rules received from the host.</summary>
-        public static Func<ItemRules> RulesProvider = () => ItemRulesStore.Local;
+        public static Func<ItemRules> RulesProvider = () => RunRules.Items;
 
         // trader list without rules
         private static List<CatalogEntry> _base;
@@ -227,7 +229,7 @@ namespace CasPrepared
             if (_base == null) BuildBase();
             if (_base == null) return;
 
-            var rules = RulesProvider?.Invoke() ?? ItemRulesStore.Local;
+            var rules = RulesProvider?.Invoke() ?? RunRules.Items;
             if (_entries != null && ReferenceEquals(rules, _builtRules) && rules.Revision == _builtRevision) return;
             _builtRules = rules;
             _builtRevision = rules.Revision;

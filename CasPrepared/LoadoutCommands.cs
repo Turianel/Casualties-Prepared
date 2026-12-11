@@ -172,6 +172,7 @@ namespace CasPrepared
                 },
                 i => i == 0 ? new List<string> { "first", "repeat" } : null, ("first/repeat", "Which set of voice lines to use."));
 
+#if !NO_UPDATER
             // ---- updates ----
             Add("update", "Check GitHub for a new CasPrepared release, or download and install it (finishes on the next start).",
                 p =>
@@ -183,6 +184,7 @@ namespace CasPrepared
                     Log(Updater.Message ?? "Working...");
                 },
                 i => i == 0 ? UpdateList : null, ("check/install", "check: look for a new release. install: download it."));
+#endif
         }
 
         /// <summary>casprep fx needs cheats: sv_cheats in multiplayer (Together's rules, like giveloadout),
@@ -265,7 +267,9 @@ namespace CasPrepared
         }
 
         private static readonly List<string> OnOffList = new List<string> { "on", "off" };
+#if !NO_UPDATER
         private static readonly List<string> UpdateList = new List<string> { "check", "install" };
+#endif
         private static readonly List<string> ProviderList = new List<string> { "casprepared", "starterkits" };
 
         private static ItemProviderChoice ParseProvider(string s)
@@ -518,19 +522,19 @@ namespace CasPrepared
         private static void Status()
         {
 #if STANDALONE
-            Log("Loadout menu: " + (ModConfig.Enabled.Value ? "ON" : "OFF"));
-            Log($"Budget {ModConfig.Budget.Value}, multiplier x{Num(ModConfig.PriceMultiplier.Value)}, " +
-                $"radius {ModConfig.MaxDistance.Value.ToString("0.#", CultureInfo.InvariantCulture)}, crate {ModConfig.CrateLifetimeSeconds.Value}s");
+            Log("Loadout menu: " + (RunRules.Get(ModConfig.Enabled) ? "ON" : "OFF"));
+            Log($"Budget {RunRules.Get(ModConfig.Budget)}, multiplier x{Num(RunRules.Get(ModConfig.PriceMultiplier))}, " +
+                $"radius {RunRules.Get(ModConfig.MaxDistance).ToString("0.#", CultureInfo.InvariantCulture)}, crate {RunRules.Get(ModConfig.CrateLifetimeSeconds)}s");
             Log(ProviderSummary());
-            Log(RulesSummary());
+            Log(RunRules.Active ? $"Seeded run rules ({RunRules.Hash ?? "defaults"}): the settings and item rules of this machine do not apply." : RulesSummary());
             Log("This run: " + LoadoutClient.DescribeState());
 #else
             RequireHost();
-            Log("Loadout menu: " + (ModConfig.Enabled.Value ? "ON" : "OFF"));
-            Log($"Budget {ModConfig.Budget.Value}, multiplier x{Num(ModConfig.PriceMultiplier.Value)}, " +
-                $"window {(ModConfig.WindowSeconds.Value <= 0 ? "off" : ModConfig.WindowSeconds.Value + "s")}, radius {ModConfig.MaxDistance.Value.ToString("0.#", CultureInfo.InvariantCulture)}, crate {ModConfig.CrateLifetimeSeconds.Value}s");
+            Log("Loadout menu: " + (RunRules.Get(ModConfig.Enabled) ? "ON" : "OFF"));
+            Log($"Budget {RunRules.Get(ModConfig.Budget)}, multiplier x{Num(RunRules.Get(ModConfig.PriceMultiplier))}, " +
+                $"window {(RunRules.Get(ModConfig.WindowSeconds) <= 0 ? "off" : RunRules.Get(ModConfig.WindowSeconds) + "s")}, radius {RunRules.Get(ModConfig.MaxDistance).ToString("0.#", CultureInfo.InvariantCulture)}, crate {RunRules.Get(ModConfig.CrateLifetimeSeconds)}s");
             Log(ProviderSummary());
-            Log(RulesSummary());
+            Log(RunRules.Active ? $"Seeded run rules ({RunRules.Hash ?? "defaults"}): the settings and item rules of this machine do not apply." : RulesSummary());
             foreach (var line in LoadoutServer.DescribePlayers()) Log(line);
 #endif
         }
@@ -602,6 +606,7 @@ namespace CasPrepared
         /// <summary>Settings change only outside a run (main menu / character select).</summary>
         public static string ConfigLockReason()
         {
+            if (RunRules.Active) return Text.SettingsLockedRules;
             if (WorldGeneration.world != null)
                 return Text.SettingsLockedRun;
             return null;
@@ -617,6 +622,7 @@ namespace CasPrepared
         public static string ConfigLockReason()
         {
             if (Net.IsRunning && !Net.IsServer) return "Host only.";
+            if (RunRules.Active) return Text.SettingsLockedRules;
             if (Net.IsRunning && WorldGeneration.world != null && !Multiplayer.rules.sv_cheats)
                 return Text.SettingsLockedCampaign;
             return null;
